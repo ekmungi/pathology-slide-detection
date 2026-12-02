@@ -1,19 +1,29 @@
 # Pathology Slide Detection
 
-A research prototype of a tool that an expert teaches to find and count objects in
-microscope and laboratory images.
+A research prototype for finding and counting specific objects in pathology images, such as
+inflammatory cells in a stained tissue slide. It has two parts. The main one is the model: a
+detector trained on public datasets until it matches the best results published on the same
+data. The second is a clean application that loads the trained model, lets the user select a
+region of a slide, and shows the objects found there and their count.
 
-## What it does
+## The model
 
-The application has two modes.
+The first step is to find the best published results on each dataset, and those numbers
+become the target. Accuracy alone says little when the objects are small and rare, so the
+detector is judged by sensitivity (the share of real objects it finds), precision (the share
+of its detections that are real) and the other measures the published work reports. Every
+training run is recorded, so each result can be traced back to its data, code and settings.
 
-- **Teaching mode.** An expert marks a kind of object on a small number of images. A detector
-  that was already trained on other images is then trained further on those marks.
-- **Inference mode.** The detector marks and counts that kind of object on each new image, and
-  the expert confirms or rejects each finding.
+A model can be trained for any kind of object an expert recognises, and the same application
+loads it.
 
-A model taught this way supports rapid prototyping. It is not validated for diagnostic,
-regulated or commercial use.
+## The application
+
+It opens an image of any size, up to a whole slide, in a viewer that zooms and pans. The user
+picks a region and runs the detector on it. Each detected object is marked, and the count
+appears beside the region.
+
+The prototype is for research. It is not validated for diagnostic, regulated or commercial use.
 
 ## Targets, in order
 
@@ -25,8 +35,8 @@ regulated or commercial use.
 
 ## Compute
 
-Training runs on Google Colab. Inference is meant to run on a laptop with one consumer
-graphics card.
+Training runs on Google Colab. The application runs on a laptop with one consumer graphics
+card.
 
 ## Data and licences
 
