@@ -144,6 +144,9 @@ document.querySelectorAll("#layout button").forEach((b) => b.addEventListener("c
 }));
 $("select").addEventListener("click", () => setDrawing(!state.drawing));
 $("run").addEventListener("click", countAll);
+document.querySelectorAll("#add [data-kind]").forEach((b) => b.addEventListener("click", () => addImages(b.dataset.kind).catch(fail)));
+// The add menu closes on a click anywhere else, as a menu does.
+document.addEventListener("click", (e) => { if ($("add").open && !$("add").contains(e.target)) $("add").open = false; });
 document.addEventListener("keydown", (e) => {
   if (removeRegionKey(e)) { e.preventDefault(); return; }
   if (e.key !== "Escape") return;

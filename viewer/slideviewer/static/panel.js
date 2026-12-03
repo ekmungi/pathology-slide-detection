@@ -37,8 +37,9 @@ class Panel {
 
   /** The task's images as thumbnails; a labelled picture carries a mark saying so. */
   showImages(images, active) {
+    document.getElementById("image-count").textContent = images.length === 1 ? "1 image" : `${images.length} images`;
     if (!images.length) {
-      this.thumbs.replaceChildren(make("p", "muted small", "No images for this task yet. Put them in its folder under data, then reload this page."));
+      this.thumbs.replaceChildren(make("p", "muted small", "No images for this task yet. Press + to add a folder or pictures."));
       return;
     }
     this.thumbs.replaceChildren(...images.map((image) => {

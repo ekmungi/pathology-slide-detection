@@ -106,6 +106,33 @@ async function openTask(id) {
   await openImage(images.some((i) => i.id === last) ? last : images[0].id);
 }
 
+/**
+ * Ask the server to open its dialog for a folder or pictures, add what is chosen to the open task,
+ * and list the task's images again. The dialog opens on the computer the server runs on.
+ */
+async function addImages(kind) {
+  $("add").open = false;
+  if (!state.task) return;
+  const task = state.task;
+  setNotice(kind === "folder" ? "Choose a folder in the window that opened." : "Choose one or more pictures in the window that opened.");
+  let result;
+  try {
+    result = await api("/api/sources", { task, kind });
+  } catch (error) {
+    setNotice("");
+    throw error;
+  }
+  if (result.cancelled || task !== state.task) { setNotice(""); return; }
+  const [images, tasks] = await Promise.all([api(`/api/images?task=${encodeURIComponent(task)}`), api("/api/tasks")]);
+  state.tasks = tasks;
+  if (task !== state.task) return; // another task was opened while the images were listed
+  state.images = images;
+  panel.showImages(images, state.image ? state.image.id : null);
+  const added = result.added === 1 ? "1 image added." : `${result.added} images added.`;
+  setNotice(result.refused.length ? `${added} Not added: ${result.refused.join("; ")}.` : added);
+  if (!state.image && images.length) await openImage(images[0].id);
+}
+
 /** Show no image, for a task that has none yet; the case on screen is kept first. */
 function closeCase() {
   keepCase();
