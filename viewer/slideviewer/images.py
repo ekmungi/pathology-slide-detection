@@ -20,6 +20,8 @@ import openslide
 from openslide.deepzoom import DeepZoomGenerator
 from PIL import Image
 
+from slideviewer.adapters import DEFAULT_TASK
+
 # Resolution assumed for a picture that carries none: 0.5 µm per pixel is the 20x
 # magnification of the Lizard and CoNIC images. A sidecar "<file>.json" overrides it.
 DEFAULT_MPP = 0.5
@@ -41,12 +43,12 @@ class ImageInfo:
     id: str
     name: str
     path: Path
-    task: str = ""  # the top folder under the data folder, such as "inflammation"; "" for the folder itself
+    task: str = DEFAULT_TASK  # the top folder under the data folder, such as "inflammation"
 
     @property
     def label(self) -> str:
         """The file name without its task folder, as the image panel shows it."""
-        return self.name.split("/", 1)[1] if self.task else self.name
+        return self.name.split("/", 1)[-1]
 
 
 def list_images(folder: Path) -> list[ImageInfo]:
@@ -59,7 +61,8 @@ def list_images(folder: Path) -> list[ImageInfo]:
             continue
         if path.is_file() and path.suffix.lower() in SLIDE_SUFFIXES | PICTURE_SUFFIXES:
             image_id = hashlib.sha1(relative.encode()).hexdigest()[:10]
-            task = relative.split("/", 1)[0] if "/" in relative else ""
+            # An image at the top of the data folder, the layout from before tasks existed, joins the default task
+            task = relative.split("/", 1)[0] if "/" in relative else DEFAULT_TASK
             found.append(ImageInfo(id=image_id, name=relative, path=path, task=task))
     return found
 

@@ -35,12 +35,12 @@ def client(tmp_path):
 def test_tasks_come_from_the_image_folders_and_the_models(client):
     tasks = {t["id"]: t for t in client.get("/api/tasks").json()}
     assert list(tasks) == ["inflammation", "viral-plaques"]  # the default task first
-    assert tasks["inflammation"]["images"] == 1 and tasks["inflammation"]["models"] >= 1
+    assert tasks["inflammation"]["images"] == 2 and tasks["inflammation"]["models"] >= 1  # tile.png and loose.png
     assert tasks["viral-plaques"] == {"id": "viral-plaques", "name": "Viral plaques", "images": 1, "models": 0, "protocol": {}}
 
 
 def test_images_are_listed_per_task_with_a_thumbnail(client):
-    shown = client.get("/api/images", params={"task": "inflammation"}).json()
+    shown = [i for i in client.get("/api/images", params={"task": "inflammation"}).json() if i["name"] == "tile.png"]
     assert [(i["name"], i["labelled"]) for i in shown] == [("tile.png", True)]
     assert len(client.get("/api/images").json()) == 3  # without a task, every image
     thumb = client.get(f"/api/images/{shown[0]['id']}/thumbnail")
@@ -116,3 +116,42 @@ def test_a_broken_case_file_is_ignored(tmp_path):
     broken = tmp_path / "x.case.json"
     broken.write_text("{not json")
     assert read_case(broken) == {"source": "", "split": "", "note": "", "seen": {}}
+
+
+def test_images_at_the_root_of_the_data_folder_belong_to_the_default_task(client):
+    """A data folder from before tasks existed keeps working: its images join the default task."""
+    shown = client.get("/api/images", params={"task": "inflammation"}).json()
+    assert sorted(i["name"] for i in shown) == ["loose.png", "tile.png"]
+    assert all(i["task"] == "inflammation" for i in shown)
+
+
+def test_a_truth_file_that_cannot_be_read_leaves_the_picture_unlabelled(tmp_path):
+    data = tmp_path / "data" / "inflammation"
+    data.mkdir(parents=True)
+    Image.fromarray(np.full((64, 64, 3), 200, dtype=np.uint8)).save(data / "plate.png")
+    (data / "plate.truth.json").write_text(json.dumps({"cells": [{"x": 5, "y": 5, "cls": "plaque"}]}))  # not a CoNIC class
+    Image.fromarray(np.full((64, 64, 3), 200, dtype=np.uint8)).save(data / "broken.png")
+    (data / "broken.truth.json").write_text("{not json")
+    client = TestClient(create_app(tmp_path / "data", tmp_path / "models", device="cpu"), base_url="http://127.0.0.1:8000")
+    shown = client.get("/api/images", params={"task": "inflammation"})
+    assert shown.status_code == 200
+    assert {i["name"]: i["labelled"] for i in shown.json()} == {"broken.png": False, "plate.png": False}
+
+
+def test_the_image_list_scans_the_data_folder_once(tmp_path, monkeypatch):
+    """Listing many images must not rescan the folder for every image's marks and case file."""
+    import slideviewer.library as library_module
+    from slideviewer.library import Library
+
+    data = tmp_path / "data" / "inflammation"
+    data.mkdir(parents=True)
+    for n in range(20):
+        Image.fromarray(np.full((16, 16, 3), 200, dtype=np.uint8)).save(data / f"tile-{n}.png")
+    scans = []
+    real = library_module.list_images
+    monkeypatch.setattr(library_module, "list_images", lambda folder: scans.append(folder) or real(folder))
+    library = Library(tmp_path / "data", tmp_path / "models", device="cpu")
+    for image_id in library.images("inflammation"):
+        library.truth(image_id)
+        library.case(image_id)
+    assert len(scans) == 1

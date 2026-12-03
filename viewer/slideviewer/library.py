@@ -16,6 +16,7 @@ import json
 import logging
 import re
 import threading
+import time
 from collections import OrderedDict
 from pathlib import Path
 
@@ -40,6 +41,10 @@ SEEN = ("seen", "not seen", "may have been seen")  # the only wordings a case fi
 LAYOUTS = (1, 2, 4)  # the pane counts the page offers
 COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 NO_CASE = {"source": "", "split": "", "note": "", "seen": {}}  # an image without a case file
+# How long one scan of the data folder is reused. Listing a task reads every image's marks and case
+# file, and a scan per image made a folder of a few hundred images take minutes; images added to the
+# folder show up within this time.
+SCAN_SECONDS = 5.0
 
 
 def _read_json(path: Path) -> dict:
@@ -50,6 +55,19 @@ def _read_json(path: Path) -> dict:
         log.warning("could not read %s", path)
         return {}
     return raw if isinstance(raw, dict) else {}
+
+
+def _read_truth_or_none(path: Path) -> dict | None:
+    """The marks of a labelled picture, or None when its truth file cannot be read.
+
+    One unreadable file, or one that marks classes the release does not have, leaves that picture
+    unlabelled; it must not take down the listing of the whole task.
+    """
+    try:
+        return read_truth(path)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        log.warning("ignoring the marks in %s: %s", path, error)
+        return None
 
 
 def read_case(path: Path) -> dict:
@@ -91,15 +109,26 @@ class Library:
         self._cases: dict[str, dict] = {}
         self._detectors: OrderedDict[str, object] = OrderedDict()
         self._lock = threading.Lock()
+        self._scan_lock = threading.Lock()  # its own lock: _open() scans while holding _lock
+        self._scan: list[ImageInfo] = []
+        self._scanned = -SCAN_SECONDS - 1.0  # the time of the last scan; long ago, so the first call scans
 
     def images(self, task: str | None = None) -> dict[str, ImageInfo]:
         """Images in the data folder, by id; with a task, only that task's folder."""
-        return {info.id: info for info in list_images(self.data_dir) if task is None or info.task == task}
+        return {info.id: info for info in self._images() if task is None or info.task == task}
+
+    def _images(self) -> list[ImageInfo]:
+        """The data folder's images, scanned again only when the last scan is older than SCAN_SECONDS."""
+        with self._scan_lock:
+            if time.monotonic() - self._scanned > SCAN_SECONDS:
+                self._scan = list_images(self.data_dir)
+                self._scanned = time.monotonic()
+            return self._scan
 
     def tasks(self) -> list[dict]:
         """Every task that has a model or an image folder, the default task first."""
-        models, images = list_models(self.models_dir), list_images(self.data_dir)
-        found = {m.task for m in models} | {i.task for i in images if i.task}
+        models, images = list_models(self.models_dir), self._images()
+        found = {m.task for m in models} | {i.task for i in images}
         return [{"id": t, "name": task_name(t), "images": sum(i.task == t for i in images),
                  "models": sum(m.task == t for m in models), "protocol": read_protocol(self.data_dir / t / PROTOCOL_FILE)
                  if (self.data_dir / t / PROTOCOL_FILE).is_file() else {}}
@@ -147,7 +176,7 @@ class Library:
         if image_id not in self._truth:
             info = self.images().get(image_id)
             path = info.path.with_name(info.path.stem + TRUTH_SUFFIX) if info else None
-            self._truth[image_id] = read_truth(path) if path is not None and path.is_file() else None
+            self._truth[image_id] = _read_truth_or_none(path) if path is not None and path.is_file() else None
         return self._truth[image_id]
 
     def case(self, image_id: str) -> dict:
@@ -161,8 +190,6 @@ class Library:
     def prepare_thumbnails(self) -> None:
         """Make the missing thumbnail of every task image; runs in the background at start-up."""
         for image_id, info in self.images().items():
-            if not info.task:
-                continue
             try:
                 self.thumbnail(image_id)
             except Exception:  # an unreadable image is reported when it is opened
