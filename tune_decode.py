@@ -206,7 +206,7 @@ def main(argv=None):
     per_class_row = setting_row(true_list, above_per_class(*found[spacing], limits), "per class", spacing)
     out.mkdir(parents=True, exist_ok=True)
     (out / "sweep.json").write_text(json.dumps(evaluation.to_jsonable(rows), indent=1))
-    label = str(source.relative_to(root)) if source.is_relative_to(root) else str(source)
+    label = source.relative_to(root).as_posix() if source.is_relative_to(root) else source.as_posix()
     write_model_folder(source, out / "model", best, label, per_class)
     metrics = {"source_model": label, "patches": len(images), "default": default, "best": best,
                "class_threshold_logit": per_class, "per_class": per_class_row,
