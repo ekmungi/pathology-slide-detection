@@ -23,6 +23,10 @@ It opens an image of any size, up to a whole slide, in a viewer that zooms and p
 picks a region and runs the detector on it. Each detected object is marked, and the count
 appears beside the region.
 
+The application lives in the [`viewer`](viewer/README.md) folder, with its own project file,
+so its packages stay apart from the training code's. Its README explains how to install and
+start it, which community models it runs, and how a model folder from a training run plugs in.
+
 The prototype is for research. It is not validated for diagnostic, regulated or commercial use.
 
 ## Targets, in order
@@ -108,3 +112,6 @@ newest checkpoint.
 The scoring pipeline and the baseline run on the development split. The baseline's four-class
 mean F1 is 0.078 (lymphocyte F1 0.31); it is the floor the trained detector must clear. The
 first training run of the detector is next.
+
+The viewer runs on a laptop with one graphics card. It runs the community models KongNet and
+HoVer-Net, and it opens a trained detector's model folder without code changes.
