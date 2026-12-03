@@ -13,6 +13,7 @@ class DotLayer {
     this.cells = [];
     this.truth = [];
     this.colors = {};
+    this.truthColors = {};
     this.visible = new Set();
     this.mpp = 0.5;
     this.ringRadius = 6;
@@ -24,7 +25,8 @@ class DotLayer {
   /**
    * Replace the marks. colors maps class to colour, visible is the set of classes to show.
    * extra (labelled tiles only): truth, the marked cells; ringRadius, the pairing distance in image
-   * pixels, which is the ring's size; onlyMistakes, which hides every mark that found a partner.
+   * pixels, which is the ring's size; onlyMistakes, which hides every mark that found a partner;
+   * truthColors, the rings' colours by class (the dots' colours when absent).
    */
   show(cells, colors, visible, mpp, extra = {}) {
     this.cells = cells;
@@ -34,6 +36,7 @@ class DotLayer {
     this.truth = extra.truth || [];
     this.ringRadius = extra.ringRadius || 6;
     this.onlyMistakes = !!extra.onlyMistakes;
+    this.truthColors = extra.truthColors || colors;
     this.draw();
   }
 
@@ -79,7 +82,7 @@ class DotLayer {
       ctx.strokeStyle = "rgba(0,0,0,0.7)"; // a dark halo keeps a pale ring visible on pale stain
       ctx.stroke();
       ctx.lineWidth = 2;
-      ctx.strokeStyle = this.colors[mark.cls] || "#ffffff";
+      ctx.strokeStyle = this.truthColors[mark.cls] || "#ffffff";
       ctx.stroke();
     }
     ctx.lineWidth = 1;

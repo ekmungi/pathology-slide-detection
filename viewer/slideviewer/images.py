@@ -20,6 +20,8 @@ import openslide
 from openslide.deepzoom import DeepZoomGenerator
 from PIL import Image
 
+from slideviewer.adapters import DEFAULT_TASK
+
 # Resolution assumed for a picture that carries none: 0.5 µm per pixel is the 20x
 # magnification of the Lizard and CoNIC images. A sidecar "<file>.json" overrides it.
 DEFAULT_MPP = 0.5
@@ -31,6 +33,7 @@ PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg"}
 TILE_SIZE = 254
 TILE_OVERLAP = 1
 TILE_QUALITY = 85
+THUMBNAIL_SIZE = 192  # pixels on the longer side of a picture in the image panel
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,12 @@ class ImageInfo:
     id: str
     name: str
     path: Path
+    task: str = DEFAULT_TASK  # the top folder under the data folder, such as "inflammation"
+
+    @property
+    def label(self) -> str:
+        """The file name without its task folder, as the image panel shows it."""
+        return self.name.split("/", 1)[-1]
 
 
 def list_images(folder: Path) -> list[ImageInfo]:
@@ -47,10 +56,14 @@ def list_images(folder: Path) -> list[ImageInfo]:
     folder = Path(folder)
     found = []
     for path in sorted(folder.rglob("*")):
+        relative = path.relative_to(folder).as_posix()
+        if relative.startswith(".") or "/." in relative:  # hidden folders, such as the thumbnail cache
+            continue
         if path.is_file() and path.suffix.lower() in SLIDE_SUFFIXES | PICTURE_SUFFIXES:
-            relative = path.relative_to(folder).as_posix()
             image_id = hashlib.sha1(relative.encode()).hexdigest()[:10]
-            found.append(ImageInfo(id=image_id, name=relative, path=path))
+            # An image at the top of the data folder, the layout from before tasks existed, joins the default task
+            task = relative.split("/", 1)[0] if "/" in relative else DEFAULT_TASK
+            found.append(ImageInfo(id=image_id, name=relative, path=path, task=task))
     return found
 
 
@@ -88,6 +101,14 @@ class ImageSource:
     def dz_levels(self) -> int:
         """Number of Deep Zoom levels; the last one is full resolution."""
         return self._zoom.level_count
+
+    def thumbnail(self, size: int = THUMBNAIL_SIZE) -> bytes:
+        """A small JPEG of the whole image for the image panel."""
+        with self._lock:
+            picture = self._slide.get_thumbnail((size, size))
+        out = io.BytesIO()
+        _on_white(picture.convert("RGBA")).save(out, "JPEG", quality=TILE_QUALITY)
+        return out.getvalue()
 
     def dzi(self) -> str:
         """The Deep Zoom descriptor that OpenSeadragon reads."""
@@ -129,11 +150,12 @@ class ImageSource:
 
 def _resolution(path: Path, slide: openslide.AbstractSlide) -> tuple[float, bool]:
     """Return (µm per pixel, assumed?) from a sidecar file, the slide's metadata, or the default."""
-    sidecar = path.with_name(path.name + ".json")
-    if sidecar.is_file():
-        mpp = json.loads(sidecar.read_text()).get("mpp")
-        if mpp:
-            return float(mpp), False
+    # Either name is accepted beside the picture: tile.png.json, or tile.json as the export writes.
+    for sidecar in (path.with_name(path.name + ".json"), path.with_suffix(".json")):
+        if sidecar.is_file():
+            mpp = json.loads(sidecar.read_text()).get("mpp")
+            if mpp:
+                return float(mpp), False
     value = slide.properties.get(openslide.PROPERTY_NAME_MPP_X)
     if value:
         return float(value), False

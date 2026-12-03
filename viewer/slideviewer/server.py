@@ -11,34 +11,29 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections import OrderedDict
-from urllib.parse import urlsplit
 from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from typing import Literal
-
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from slideviewer.adapters import ModelSpec, list_models, load_detector
+from slideviewer.adapters import ModelSpec, list_models
 from slideviewer.detection import detect_region
-from slideviewer.images import ImageSource, list_images
 from slideviewer.labelled import (
-    SHOWN_SPLITS, SPLIT_NOTES, TILE_BATCH, LabelledTiles, detect_tiles, match_flags, pairing, score,
+    SHOWN_SPLITS, SPLIT_NOTES, TILE_BATCH, LabelledTiles, detect_labelled, detect_tiles, match_flags, pairing, score,
 )
+from slideviewer.library import LOADED_MODELS, NO_CASE, TILE_PREFIX, Library  # noqa: F401  LOADED_MODELS: start-up reads it here
 from slideviewer.runs import RunManager
 from slideviewer.tiling import Cancelled
 
 log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-
-# Loaded models kept in memory; two fit comfortably in the 11 GB of an RTX 2080 Ti.
-LOADED_MODELS = 2
 
 # A blank region run once through each warmed model at start-up: 5 x 4 patches of 224 valid pixels,
 # so one full batch of 16 and one partial batch load every GPU kernel a real run needs.
@@ -58,6 +53,9 @@ class DetectRequest(BaseModel):
     y: int = Field(ge=0)
     w: int = Field(gt=0)
     h: int = Field(gt=0)
+    # The panes of one region selection share a group: they queue behind each other, and a new
+    # selection stops them all. Without a group, a run stops every earlier run.
+    group: str | None = Field(default=None, max_length=40)
 
 
 class ScoreRequest(BaseModel):
@@ -72,65 +70,7 @@ class SplitRequest(BaseModel):
 
     split: Literal["dev", "train"]
     model: str = Field(min_length=1, max_length=64)
-
-
-TILE_PREFIX = "tile:"
-
-
-class Library:
-    """Opened images and loaded models, shared by the request threads."""
-
-    def __init__(self, data_dir: Path, models_dir: Path, device: str, labelled: LabelledTiles | None = None) -> None:
-        self.data_dir, self.models_dir, self.device = Path(data_dir), Path(models_dir), device
-        self.labelled = labelled
-        self._sources: dict[str, ImageSource] = {}
-        self._detectors: OrderedDict[str, object] = OrderedDict()
-        self._lock = threading.Lock()
-
-    def images(self) -> dict:
-        """Images in the data folder, by id."""
-        return {info.id: info for info in list_images(self.data_dir)}
-
-    def source(self, image_id: str) -> ImageSource:
-        """The opened image for an id. Raises HTTPException 404 for an unknown id."""
-        with self._lock:
-            if image_id not in self._sources and image_id.startswith(TILE_PREFIX):
-                self._sources[image_id] = ImageSource.from_array(self.labelled.image(self.tile_name(image_id)), 0.5)
-            if image_id not in self._sources:
-                info = self.images().get(image_id)
-                if info is None:
-                    raise HTTPException(404, "unknown image")
-                self._sources[image_id] = ImageSource.open(info.path)
-            return self._sources[image_id]
-
-    def tile_name(self, image_id: str) -> str:
-        """The tile name of a "tile:<name>" id. Raises HTTPException 404 for a test, unknown or absent tile."""
-        name = image_id.removeprefix(TILE_PREFIX)
-        if not image_id.startswith(TILE_PREFIX) or self.labelled is None or name not in self.labelled.split:
-            raise HTTPException(404, "unknown labelled tile")
-        return name
-
-    def spec(self, model_id: str) -> ModelSpec:
-        """The model's spec. Raises HTTPException 404 for an unknown model."""
-        specs = {spec.id: spec for spec in list_models(self.models_dir)}
-        if model_id not in specs:
-            raise HTTPException(404, "unknown model")
-        return specs[model_id]
-
-    def is_loaded(self, model_id: str) -> bool:
-        """Whether the model is already in memory, so a run needs no loading time."""
-        return model_id in self._detectors
-
-    def detector(self, spec: ModelSpec):
-        """The loaded detector, loading it on first use and keeping the most recent ones."""
-        if spec.id in self._detectors:
-            self._detectors.move_to_end(spec.id)
-            return self._detectors[spec.id]
-        detector = load_detector(spec, self.device)
-        self._detectors[spec.id] = detector
-        while len(self._detectors) > LOADED_MODELS:
-            self._detectors.popitem(last=False)
-        return detector
+    group: str | None = Field(default=None, max_length=40)
 
 
 def training_classes() -> tuple[str, ...]:
@@ -143,7 +83,8 @@ def training_classes() -> tuple[str, ...]:
 def warm_models(library: Library, runs: RunManager, model_ids) -> None:
     """Load each model and run a blank region through it, so the first real run is as fast as later ones.
 
-    Runs in a background thread at start-up; a run asked for meanwhile waits for the current model.
+    Runs in a background thread at start-up; a run asked for meanwhile waits for the current model,
+    and the next model's warm-up waits for that run. Warming never cancels a run.
     """
     for model_id in model_ids:
         try:
@@ -153,7 +94,7 @@ def warm_models(library: Library, runs: RunManager, model_ids) -> None:
                 ticket.stage("warming", spec.name)
                 library.detector(spec).detect(np.full((*WARM_REGION, 3), 230, dtype=np.uint8))
 
-            runs.run(work, stage="warming")
+            runs.run(work, stage="warming", label=model_id, background=True)
             log.info("model %s is ready", model_id)
         except Exception:  # a model that fails here is reported when it is run
             log.exception("could not prepare model %s", model_id)
@@ -190,15 +131,30 @@ def create_app(
             response.headers["Cache-Control"] = "no-cache"
         return response
 
+    @app.get("/api/tasks")
+    def tasks() -> list[dict]:
+        return library.tasks()
+
     @app.get("/api/images")
-    def images() -> list[dict]:
-        return [{"id": i.id, "name": i.name} for i in library.images().values()]
+    def images(task: str | None = None) -> list[dict]:
+        return [{"id": i.id, "name": i.label, "task": i.task, "labelled": library.truth(i.id) is not None,
+                 "case": library.case(i.id)} for i in library.images(task).values()]
 
     @app.get("/api/images/{image_id}")
     def image_info(image_id: str) -> dict:
         source = library.source(image_id)
+        truth = None if image_id.startswith(TILE_PREFIX) else library.truth(image_id)
         return {"id": image_id, "width": source.width, "height": source.height, "mpp": source.mpp,
-                "mpp_assumed": source.mpp_assumed, "dz_levels": source.dz_levels}
+                "mpp_assumed": source.mpp_assumed, "dz_levels": source.dz_levels,
+                "labelled": truth is not None, "truth_note": truth["note"] if truth else "",
+                "case": library.case(image_id) if not image_id.startswith(TILE_PREFIX) else NO_CASE,
+                # +0.5: a centre given as a pixel index lies in the middle of that pixel on screen
+                "truth": [{"x": float(x) + 0.5, "y": float(y) + 0.5, "cls": training_classes()[int(c)]}
+                          for y, x, c in truth["rows"]] if truth else []}
+
+    @app.get("/api/images/{image_id}/thumbnail")
+    def thumbnail(image_id: str) -> Response:
+        return Response(library.thumbnail(image_id), media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
 
     @app.get("/dz/{image_id}.dzi")
     def dzi(image_id: str) -> Response:
@@ -221,18 +177,22 @@ def create_app(
     @app.post("/api/detect")
     def detect(request: DetectRequest) -> dict:
         source, spec = library.source(request.image), available_spec(request.model)
+        truth = None if request.image.startswith(TILE_PREFIX) else library.truth(request.image)
+        region = (request.x, request.y, request.w, request.h)
 
         def work(ticket):
             detector = ready_detector(ticket, spec)
-            return detect_region(source, detector, request.x, request.y, request.w, request.h, cancel=ticket)
+            if truth is not None:  # a labelled picture: scored the way the training evaluation scores
+                return detect_labelled(source, detector, region, truth, cancel=ticket)
+            return detect_region(source, detector, *region, cancel=ticket)
 
-        result = run_or_report(work, spec)
+        result = run_or_report(work, spec, request.group)
         return result if result.get("cancelled") else {**result, "cancelled": False, "model": spec.id, "image": request.image}
 
-    def run_or_report(work, spec: ModelSpec) -> dict:
+    def run_or_report(work, spec: ModelSpec, group: str | None = None) -> dict:
         """Run work on the device; a cancel becomes {"cancelled": True} and a failure an HTTP error."""
         try:
-            return runs.run(work)
+            return runs.run(work, group=group, label=spec.id)
         except Cancelled:
             return {"cancelled": True}
         except ValueError as error:  # includes RegionTooLarge, whose message says what to do
@@ -314,7 +274,7 @@ def create_app(
             ticket.stage("pairing")
             return score([library.labelled.truth(n) for n in names], cells_list, spec.classes, spec.target_classes)
 
-        result = run_or_report(work, spec)
+        result = run_or_report(work, spec, request.group)
         if result.get("cancelled"):
             return result
         return {**result, "cancelled": False, "model": spec.id, "split": request.split, "tiles": len(names),
@@ -334,6 +294,7 @@ def create_app(
         return FileResponse(STATIC_DIR / "index.html")
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    threading.Thread(target=library.prepare_thumbnails, daemon=True, name="thumbnails").start()
     if warm:
         threading.Thread(target=warm_models, args=(library, runs, warm), daemon=True, name="warm-models").start()
     return app

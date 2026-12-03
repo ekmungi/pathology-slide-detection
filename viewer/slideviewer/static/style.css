@@ -44,78 +44,122 @@ button.primary { background: var(--accent-strong); border-color: var(--accent); 
 button.primary:hover { background: #7d70ea; }
 button.primary.cancel { background: transparent; color: var(--focus); }
 
-/* Viewer and the overlays drawn on it. */
+/* Panes: one, two or four viewers in a grid, separated by a hairline of the panel colour. */
 main { display: flex; height: calc(100% - 55px); }
-#viewer { flex: 1; position: relative; background: #0d0e11; }
-#viewer.drawing { cursor: crosshair; }
+.panes { flex: 1; min-width: 0; position: relative; display: grid; gap: 2px; background: var(--line); }
+.panes[data-count="1"] { grid-template: 1fr / 1fr; }
+.panes[data-count="2"] { grid-template: 1fr / 1fr 1fr; }
+.panes[data-count="4"] { grid-template: 1fr 1fr / 1fr 1fr; }
+.pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #0d0e11; }
+.pane-bar { position: relative; display: flex; align-items: center; gap: 10px; padding: 5px 8px;
+  background: var(--panel); }
+.pane-bar select { max-width: 52%; padding: 3px 8px; }
+.pane-state { flex: 1; min-width: 0; text-align: right; color: var(--muted); font-size: 12.5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pane-state.failed { color: var(--error); }
+.pane-bar .track { position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; border-radius: 0; z-index: 7; }
+.pane-view { flex: 1; min-height: 0; position: relative; }
+.panes.drawing .pane-view { cursor: crosshair; }
 /* A canvas keeps its default 300 x 150 size unless width and height are set explicitly. */
-#dots { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
-.hint { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 6; margin: 0;
-  padding: 7px 14px; border-radius: 8px; background: rgba(23, 25, 30, 0.86); color: var(--text);
+.dots { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+.hint { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 8; margin: 0;
+  padding: 7px 14px; border-radius: 8px; background: rgba(23, 25, 30, 0.9); color: var(--text);
   font-size: 13px; pointer-events: none; white-space: nowrap; }
 .selection { border: 2px dashed #ffe066; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); pointer-events: none; }
 
-/* Results panel. */
-aside { width: 352px; flex-shrink: 0; padding: 18px 18px 14px; background: var(--panel); border-left: 1px solid var(--line);
-  display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
-.progress { display: flex; flex-direction: column; gap: 8px; }
-.progress-line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; color: var(--focus); }
-#progress-time { white-space: nowrap; color: var(--muted); }
+/* A pane's results card: the headline always shows; the details open on a click. */
+.card { position: absolute; right: 10px; bottom: 10px; z-index: 6; width: max-content; max-width: min(470px, calc(100% - 20px));
+  max-height: calc(100% - 20px); overflow-y: auto; background: rgba(23, 25, 30, 0.92); border: 1px solid var(--line);
+  border-radius: 10px; }
+.card-top { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; align-items: baseline; width: 100%;
+  text-align: left; background: transparent; border: 0; border-radius: 10px; padding: 9px 12px; }
+.card-top:hover { background: rgba(255, 255, 255, 0.04); }
+.card-top .big { grid-row: 1 / span 2; font: 600 28px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; align-self: center; }
+.card-label { font-size: 14px; }
+.card-line { color: var(--muted); font-size: 12.5px; }
+.card-body { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
+.card-body p { margin: 0; }
+.pooled { color: var(--focus); }
+.pooled-button { align-self: flex-start; font-size: 12.5px; padding: 4px 10px; }
+
+/* The task panel: tabs, thumbnails, display options and colours. */
+.side { width: 300px; flex-shrink: 0; padding: 12px 14px; background: var(--panel); border-left: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.tasks { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+.tab { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted);
+  padding: 6px 10px; margin-bottom: -1px; }
+.tab:hover { color: var(--text); }
+.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.warmup { display: flex; flex-direction: column; gap: 6px; color: var(--focus); }
+#notice:empty { display: none; }
+.thumbs { flex: 1 1 auto; min-height: 150px; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr);
+  align-content: start; gap: 6px; }
+.thumb { position: relative; aspect-ratio: 1; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 6px;
+  background: #0d0e11; }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.thumb[aria-pressed="true"] { border-color: var(--accent); }
+.thumb:hover { border-color: #4a5060; }
+.thumb[aria-pressed="true"]:hover { border-color: var(--accent); }
+.thumb-name { position: absolute; left: 0; right: 0; bottom: 0; padding: 1px 5px; font-size: 11px; text-align: left;
+  background: rgba(13, 14, 17, 0.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thumb-tag { position: absolute; top: 3px; right: 3px; padding: 0 5px; border-radius: 4px; font-size: 10.5px;
+  background: rgba(13, 14, 17, 0.82); color: var(--focus); }
+.display { display: flex; flex-direction: column; gap: 7px; border-top: 1px solid var(--line); padding-top: 10px; }
+.display label { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+.colors summary { cursor: pointer; color: var(--muted); }
+.colors[open] summary { margin-bottom: 6px; color: var(--text); }
+.colors td { padding: 3px 4px; }
+th.pick, td.pick { width: 46px; text-align: center; }
+input[type="color"] { width: 32px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
+#reset-colors { margin-top: 8px; font-size: 12.5px; padding: 4px 10px; }
+
+/* Tables, shared by the cards and the colour list. */
+.error:empty { display: none; }
+.error { color: var(--error); padding: 10px 12px; border: 1px solid #5c3631; border-radius: 8px; background: #2a1f1f; }
 .track { height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
 .fill { height: 100%; width: 0; background: var(--accent); transition: width 0.2s linear; }
 .fill.unknown { width: 35%; animation: slide 1.1s ease-in-out infinite alternate; }
 @keyframes slide { from { transform: translateX(-20%); } to { transform: translateX(210%); } }
-.error:empty { display: none; }
-.error { color: var(--error); padding: 10px 12px; border: 1px solid #5c3631; border-radius: 8px; background: #2a1f1f; }
-.headline { display: flex; flex-direction: column; gap: 2px; }
-.total { font: 600 40px/1.05 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -0.01em; }
-.total-label { font-size: 15px; }
-#density { margin: -8px 0 0; }
 table { width: 100%; border-collapse: collapse; }
-th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12.5px; padding: 4px 4px 6px;
+th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12.5px; padding: 3px 4px 5px;
   border-bottom: 1px solid var(--line); }
-td { padding: 7px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+td { padding: 5px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th.num, td.num { text-align: right; }
-th.toggle, td.toggle { width: 26px; }
-td.label { position: relative; }
-.share { position: absolute; left: 4px; right: 4px; bottom: 2px; height: 2px; border-radius: 1px; opacity: 0.75; }
+th.toggle, td.toggle { width: 24px; }
+td.label { white-space: nowrap; }
 tr.other td { color: var(--muted); }
-tr.split td { padding-top: 14px; color: var(--muted); font-size: 12.5px; border-bottom: 1px solid var(--line); }
 tr.off td.label, tr.off td.num { opacity: 0.45; }
 .swatch { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border-radius: 50%;
   border: 1.5px solid rgba(0, 0, 0, 0.85); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18); vertical-align: -1px; }
 input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
-.about { color: var(--muted); border-top: 1px solid var(--line); padding-top: 12px; }
-
-/* Labelled tiles: tile buttons in the toolbar, and a wider panel for the six-column score table. */
 .group button:not(:first-child):not(:last-child) { border-radius: 0; margin-left: -1px; }
-.tile-pos { color: var(--muted); white-space: nowrap; }
-body.truth-mode aside { width: 452px; }
-.truth { display: flex; flex-direction: column; gap: 12px; }
-.truth p { margin: 0; }
-.legend { display: flex; gap: 18px; color: var(--muted); }
+.group button[aria-pressed="true"] { border-color: var(--accent); color: var(--focus); background: #2c2a45; }
+#layout button { min-width: 34px; padding: 6px 0; }
+.legend { display: flex; gap: 16px; color: var(--muted); }
 .glyph { display: inline-block; border-radius: 50%; margin-right: 8px; vertical-align: -2px; }
 .glyph.ring { width: 14px; height: 14px; border: 2px solid var(--text); }
 .glyph.dot { width: 9px; height: 9px; margin: 0 10px 0 3px; vertical-align: 0; background: var(--text); }
-.checks { display: flex; flex-direction: column; gap: 7px; }
-.checks label { display: flex; align-items: center; gap: 9px; cursor: pointer; }
 table.scores th, table.scores td { padding-left: 3px; padding-right: 3px; }
-table.scores td.label { white-space: nowrap; }
 td.few { color: var(--muted); opacity: 0.6; }
 tr.sum td { font-weight: 600; border-top: 1px solid #4a5060; }
 .note { color: var(--muted); border-left: 2px solid var(--accent); padding: 2px 0 2px 10px; }
-.section-title { margin: 0; font: 600 15px/1.3 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
-.pooled { border-top: 1px solid var(--line); padding-top: 16px; }
 footer { margin-top: auto; }
 
 @media (max-width: 1100px) {
   .bar { flex-direction: column; align-items: stretch; }
   .controls { justify-content: flex-start; }
   main { height: auto; min-height: calc(100% - 100px); flex-direction: column; }
-  #viewer { min-height: 60vh; }
-  aside { width: auto; border-left: 0; border-top: 1px solid var(--line); }
+  .panes { min-height: 70vh; }
+  .side { width: auto; border-left: 0; border-top: 1px solid var(--line); }
+  .thumbs { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .fill { transition: none; }
   .fill.unknown { animation: none; width: 100%; opacity: 0.5; }
 }
+
+/* The mark saying whether a pane's model has seen the picture in training. */
+.seen { flex-shrink: 0; padding: 1px 7px; border-radius: 9px; font-size: 11.5px; white-space: nowrap; border: 1px solid; }
+.seen-yes { color: #ffb4a8; border-color: #7a3d35; background: #2e1e1c; }
+.seen-maybe { color: #f5d38a; border-color: #6b5628; background: #2a2418; }
+.seen-no { color: #a8e0bd; border-color: #2f5c43; background: #1a2a21; }

@@ -1,9 +1,11 @@
-// Shows what the server is doing during a run (or while it prepares models at start-up), by
-// asking /api/progress a few times a second and turning the stage into a sentence and a bar.
+// Follows what the server is doing during runs (and while it prepares models at start-up), by asking
+// /api/progress a few times a second. The server runs one model at a time, so while one pane's model
+// runs the others wait; each pane turns the status into its own sentence.
 
 const formatCount = (n) => n.toLocaleString("en-GB"); // 3,431 rather than 3431
+const POLL_MS = 250; // four times a second: smooth enough for the bar, light on the server
 const STAGE_TEXT = {
-  waiting: () => "Waiting for the previous run to stop",
+  waiting: () => "Waiting for the graphics card",
   warming: (p) => `Preparing ${p.detail || "the model"} for the first count`,
   running: () => "Starting",
   loading: (p) => `Loading ${p.detail || "the model"} onto the graphics card`,
@@ -13,48 +15,40 @@ const STAGE_TEXT = {
   pairing: () => "Pairing the model's cells with the marked cells",
 };
 const COUNTED_STAGES = new Set(["finding", "scoring"]); // the stages that report how far they are
+const WAITING_TEXT = "Waiting: the graphics card runs one model at a time";
 
-class ProgressView {
-  /** @param elements {box, text, time, bar}: the progress section and its parts */
-  constructor(elements) {
-    this.el = elements;
+/** The sentence for a status, or "" for idle. */
+function stageText(status) {
+  const say = STAGE_TEXT[status.stage];
+  return say ? say(status) : "";
+}
+
+/** How far the stage is, between 0 and 1, or null when the stage does not report it. */
+function stageFraction(status) {
+  return COUNTED_STAGES.has(status.stage) && status.total > 0 ? status.done / status.total : null;
+}
+
+class RunWatcher {
+  /** @param onStatus called with each status the server reports while watching */
+  constructor(onStatus) {
+    this.onStatus = onStatus;
     this.timer = null;
-    this.started = 0;
   }
 
-  /**
-   * Start polling; onIdle is called once the server reports it is idle (for the start-up check).
-   * since is when the work began, so the clock counts from the click, not from when the bar appears.
-   */
-  start(onIdle, since = performance.now()) {
-    this.stop();
-    this.started = since;
-    this.el.box.hidden = false;
-    this.render({ stage: "running" });
+  /** Start polling, unless already polling. */
+  start() {
+    if (this.timer) return;
     const poll = async () => {
       try {
-        const status = await fetch("/api/progress").then((r) => r.json());
-        if (status.stage === "idle" && onIdle) { this.stop(); onIdle(); return; }
-        this.render(status);
-      } catch (error) { /* the run itself reports a lost server; keep polling quietly */ }
+        this.onStatus(await fetch("/api/progress").then((r) => r.json()));
+      } catch (error) { /* each run reports a lost server itself; keep polling quietly */ }
     };
     poll();
-    this.timer = setInterval(poll, 250);
+    this.timer = setInterval(poll, POLL_MS);
   }
 
   stop() {
     clearInterval(this.timer);
     this.timer = null;
-    this.el.box.hidden = true;
-  }
-
-  render(status) {
-    const say = STAGE_TEXT[status.stage];
-    if (!say) return; // "idle" between the run's end and the page receiving its result
-    this.el.text.textContent = say(status);
-    this.el.time.textContent = `${((performance.now() - this.started) / 1000).toFixed(1)} s`;
-    const known = COUNTED_STAGES.has(status.stage) && status.total > 0;
-    this.el.bar.classList.toggle("unknown", !known);
-    this.el.bar.style.width = known ? `${Math.round((100 * status.done) / status.total)}%` : "";
   }
 }

@@ -72,14 +72,14 @@ def detect_region(
 
     return {
         "cells": cells,
-        "counts": _counts(cells, detector.classes),
+        "counts": count_cells(cells, detector.classes),
         "area_mm2": (x1 - x0) * source.mpp / 1000 * (y1 - y0) * source.mpp / 1000,
         "seconds": round(time.perf_counter() - started, 3),
         "region": [x0, y0, x1 - x0, y1 - y0],
     }
 
 
-def _counts(cells: list[dict], classes) -> dict:
+def count_cells(cells: list[dict], classes) -> dict:
     """Count cells per class, listing every class of the model even when its count is zero."""
     counts = {name: 0 for name in classes}
     for cell in cells:

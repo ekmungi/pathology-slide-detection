@@ -14,6 +14,7 @@ import importlib.util
 import inspect
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,8 +37,20 @@ DEFAULT_WEIGHTS = {"centre_map_unet": "weights.pt"}
 # their weights are downloaded into models/<id>/.
 CARDS_DIR = Path(__file__).resolve().parent.parent / "model_cards"
 
+# The task a model serves, such as "inflammation" or "viral-plaques". A model.json written before
+# tasks existed has no task field, and every such model counts inflammatory cells.
+DEFAULT_TASK = "inflammation"
+TASK_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")  # a task is also a folder name under data/, so nothing else
+
+# What a model's coordinates measure. "micrometres": the picture has a resolution, so the page shows
+# a density per mm². "pixels": the task has no physical scale (a photographed well plate, say), so
+# the page shows counts only.
+UNITS = ("micrometres", "pixels")
+COUNT_LABEL_MAX = 40  # characters kept of a model's own name for what it counts
+
 CLASSIC = {
     "name": "Classical nucleus finder (no AI, for testing)",
+    "task": "inflammation",
     "adapter": "classic",
     "mpp": 0.5,
     "classes": ["nucleus"],
@@ -64,6 +77,10 @@ class ModelSpec:
     colors: dict = field(default_factory=dict)
     # True for a model too slow for a live demonstration run (about a minute per mm²)
     slow: bool = False
+    task: str = DEFAULT_TASK
+    # The noun under the headline count, such as "plaques"; empty lets the page name it from the classes
+    count_label: str = ""
+    units: str = UNITS[0]
 
     def public(self) -> dict:
         """The fields the browser needs."""
@@ -71,6 +88,7 @@ class ModelSpec:
             "id": self.id, "name": self.name, "mpp": self.mpp, "classes": list(self.classes),
             "target_classes": list(self.target_classes), "description": self.description,
             "available": self.available, "error": self.error, "colors": self.colors, "slow": self.slow,
+            "task": self.task, "count_label": self.count_label, "units": self.units,
         }
 
 
@@ -94,6 +112,12 @@ def _spec(model_id: str, card: dict, folder: Path | None) -> ModelSpec:
             _inside(folder, file_name)
         if weights is not None:
             _inside(folder, weights)
+    task = str(card.get("task", DEFAULT_TASK))
+    if not TASK_NAME.fullmatch(task):
+        raise ValueError(f"task {task!r} must be lower-case letters, digits and hyphens, such as \"viral-plaques\"")
+    units = str(card.get("units", UNITS[0]))
+    if units not in UNITS:
+        raise ValueError(f"units {units!r} must be one of {', '.join(UNITS)}")
     available = weights is None or (folder is not None and (folder / weights).is_file())
     classes = tuple(card["classes"])
     name, description = card.get("name", model_id), card.get("description", "")
@@ -114,6 +138,8 @@ def _spec(model_id: str, card: dict, folder: Path | None) -> ModelSpec:
         weights=weights, description=description, available=available,
         error="" if available else f"weights file {weights} not found in models/{model_id}/",
         colors=card.get("colors", {}), slow=bool(card.get("slow", False)),
+        task=task,
+        count_label=str(card.get("count_label", ""))[:COUNT_LABEL_MAX], units=units,
     )
 
 
