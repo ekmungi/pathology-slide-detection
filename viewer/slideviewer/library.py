@@ -17,6 +17,7 @@ import logging
 import re
 import threading
 import time
+import uuid
 from collections import OrderedDict
 from pathlib import Path
 
@@ -166,9 +167,14 @@ class Library:
         source = self._sources.get(image_id) or ImageSource.open(info.path)
         picture = source.thumbnail()
         cached.parent.mkdir(exist_ok=True)
-        partial = cached.with_suffix(".part")
+        # Each writer has its own temporary file: the start-up pass and the page can make the same
+        # thumbnail at once, and on Windows two writers of one file collide.
+        partial = cached.with_name(f"{cached.stem}.{uuid.uuid4().hex}.part")
         partial.write_bytes(picture)
-        partial.replace(cached)  # a reader never sees half a file
+        try:
+            partial.replace(cached)  # a reader never sees half a file
+        except PermissionError:  # Windows: another writer is putting the same picture in place right now
+            partial.unlink(missing_ok=True)
         return picture
 
     def truth(self, image_id: str) -> dict | None:

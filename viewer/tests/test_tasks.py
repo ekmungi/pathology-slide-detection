@@ -155,3 +155,23 @@ def test_the_image_list_scans_the_data_folder_once(tmp_path, monkeypatch):
         library.truth(image_id)
         library.case(image_id)
     assert len(scans) == 1
+
+
+def test_thumbnails_asked_for_at_once_all_arrive(tmp_path):
+    """The start-up thumbnail pass and the page can ask for the same thumbnail at the same time."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from slideviewer.library import THUMBNAIL_FOLDER, Library
+
+    data = tmp_path / "data" / "inflammation"
+    data.mkdir(parents=True)
+    Image.fromarray(np.full((512, 512, 3), 200, dtype=np.uint8)).save(data / "tile.png")
+    library = Library(tmp_path / "data", tmp_path / "models", device="cpu")
+    image_id = next(iter(library.images()))
+    for _ in range(10):
+        for cached in (tmp_path / "data" / THUMBNAIL_FOLDER).glob("*"):
+            cached.unlink()
+        with ThreadPoolExecutor(4) as pool:
+            pictures = list(pool.map(lambda _: library.thumbnail(image_id), range(4)))
+        assert all(p.startswith(b"\xff\xd8") for p in pictures)  # every caller got a JPEG
+    assert not list((tmp_path / "data" / THUMBNAIL_FOLDER).glob("*.part"))  # no half-written file is left
