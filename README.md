@@ -110,8 +110,16 @@ newest checkpoint.
 ## Status
 
 The scoring pipeline and the baseline run on the development split. The baseline's four-class
-mean F1 is 0.078 (lymphocyte F1 0.31); it is the floor the trained detector must clear. The
-first training run of the detector is next.
+mean F1 is 0.078 (lymphocyte F1 0.31); it is the floor the trained detector must clear.
+
+The detector has been trained three times, with seeds 0, 1 and 2 (100 epochs each, about 70
+minutes on one Colab T4). On the development split its four-class mean F1 at the best epoch is
+0.593, with a standard deviation of 0.004 across the seeds (0.584 at the last epoch). Per class it
+scores 0.725 for lymphocytes, 0.546 for plasma cells, 0.501 for neutrophils and 0.600 for
+eosinophils. KongNet reports 0.601 on CoNIC's private test set, so the comparison is approximate:
+the best epoch was chosen on the development split, and the held-out test split has not been read.
+Plasma cells hold almost the whole gap to KongNet, whose plasma F1 is 0.596, so they are the next
+thing to improve.
 
 The viewer runs on a laptop with one graphics card. It runs the community models KongNet and
 HoVer-Net, and it opens a trained detector's model folder without code changes.
