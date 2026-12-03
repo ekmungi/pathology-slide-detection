@@ -88,16 +88,19 @@ function scorePooled(pane) {
 /** True when two regions in image pixels are the same rectangle. */
 const sameRegion = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
-/** Count the drawn region, or what is on screen, with every shown pane. */
+/** Count the drawn region while it is on screen, or else what is on screen, with every shown pane. */
 function countAll() {
   if (state.running) { cancelRuns(); return; }
   if (!state.image) return;
   forgetRuns();
   setError("");
-  setNotice("");
-  const region = clampToImage(state.selection || visibleRegion());
-  if (!state.selection) drawSelection(region);
+  const { region, fromView, replaced } = regionToCount();
+  setNotice(replaced ? "Counted what is on screen, because part of the region was off screen." : "");
+  if (fromView) state.selection = null; // a region off screen gives way to the area counted
   state.counted = region;
+  setStale(false);
+  drawOutline();
+  updateHint();
   state.group = newGroup();
   shownPanes().forEach((p) => {
     if (p.shown === TRUTH) { p.region = region; p.render(); } else runPane(p, region);
@@ -122,6 +125,7 @@ function forgetRuns() {
 /** Forget every pane's counts, as when a new region is drawn. */
 function clearCounts() {
   state.counted = null;
+  setStale(false);
   panes.forEach((p) => { p.region = null; p.clear(); });
   updateHint();
 }
@@ -139,9 +143,9 @@ document.querySelectorAll("#layout button").forEach((b) => b.addEventListener("c
   });
 }));
 $("select").addEventListener("click", () => setDrawing(!state.drawing));
-$("visible").addEventListener("click", () => { forgetRuns(); clearCounts(); clearSelection(); setDrawing(false); setNotice(""); });
 $("run").addEventListener("click", countAll);
 document.addEventListener("keydown", (e) => {
+  if (removeRegionKey(e)) { e.preventDefault(); return; }
   if (e.key !== "Escape") return;
   if (state.drawing) setDrawing(false); else if (state.running) cancelRuns();
 });

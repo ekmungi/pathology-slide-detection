@@ -1,5 +1,5 @@
-// The page's layout and choices: tasks and images, one, two or four panes that move together, and
-// the region drawn on any pane. count.js runs the models and starts the page.
+// The page's layout and choices: tasks and images, and one, two or four panes that move together.
+// region.js draws and edits the region; count.js runs the models and starts the page.
 // Text from models and files is always set with textContent, never as HTML.
 
 const $ = (id) => document.getElementById(id);
@@ -9,7 +9,7 @@ const LAYOUTS = [1, 2, 4];
 const LINE_UP = [TRUTH, "exp-003-run-001", "kongnet-conic", "hovernet-pannuke"];
 const BUSY_DELAY_MS = 250; // a run that ends sooner shows no Cancel button, so a fast tile never flickers
 const state = {
-  tasks: [], task: null, images: [], image: null, models: {}, layout: 4, selection: null, drawing: false,
+  tasks: [], task: null, images: [], image: null, models: {}, layout: 4, selection: null, drawing: false, stale: false,
   runSeq: 0, running: 0, group: null, splitTiles: 0, leader: null, counted: null, cancelling: false, busyTimer: null,
   cases: new Map(), // image id -> the case's view when it was left (cases.js)
   taskSeq: 0, imageSeq: 0, // which click on a task or an image is the latest; an older one's answer is dropped
@@ -111,6 +111,7 @@ function closeCase() {
   keepCase();
   forgetRuns();
   clearSelection();
+  setStale(false);
   state.counted = null;
   state.image = null;
   panes.forEach((p) => p.close());
@@ -129,9 +130,11 @@ async function openImage(id) {
   const seq = ++state.imageSeq;
   const image = await api(`/api/images/${encodeURIComponent(id)}`);
   if (seq !== state.imageSeq) return; // a later click on another image won
+  const carried = carriedView(image); // read before keepCase, while the image before is on screen
   keepCase();
   forgetRuns(); // also drops the results of runs started while the details were on their way
   clearSelection();
+  setStale(false);
   setError("");
   state.counted = null;
   state.image = image;
@@ -141,13 +144,23 @@ async function openImage(id) {
   if (saved) panes.forEach((p, i) => { p.wanted = saved.panes[i].wanted; });
   else applyProtocol();
   fillPaneChoices();
-  panes.forEach((p) => p.open(state.image, saved ? saved.view : null));
+  panes.forEach((p) => p.open(state.image, saved ? saved.view : carried));
   if (saved) {
     setLayout(saved.layout);
     restoreCase(saved);
   }
   setNotice(state.image.mpp_assumed && !countsInPixels() ? `This picture has no resolution; the viewer assumes ${state.image.mpp} µm per pixel.` : "");
   updateHint();
+}
+
+/**
+ * The view to open a new image at: the zoom and centre of the image on screen when both images are
+ * the same size, so moving through a folder of like images keeps your place; null opens it whole.
+ */
+function carriedView(image) {
+  const before = state.image, current = caseView();
+  if (!before || !current || !current.view) return null;
+  return before.width === image.width && before.height === image.height ? current.view : null;
 }
 
 /** True when every model of the task counts in pixels, so a picture's missing resolution does not matter. */
@@ -197,39 +210,7 @@ function follow(leader, immediately = true) {
   following = false;
 }
 
-// ---- Region selection, drawn on any pane and shown on all of them ----------------------------
-
-function clearSelection() {
-  state.selection = null;
-  panes.forEach((p) => p.viewer.clearOverlays());
-  updateHint();
-}
-
-/** Show a region (image pixels) as a dashed rectangle on every pane. */
-function drawSelection(rect) {
-  panes.forEach((p) => {
-    p.viewer.clearOverlays();
-    if (!p.viewer.world.getItemCount()) return;
-    p.viewer.addOverlay(make("div", "selection"), p.viewer.viewport.imageToViewportRectangle(rect.x, rect.y, rect.w, rect.h));
-  });
-}
-
-function setDrawing(on) {
-  state.drawing = on;
-  $("select").classList.toggle("active", on);
-  $("panes").classList.toggle("drawing", on);
-  updateHint();
-}
-
-/** The hint under the panes says what to do next, and disappears once something is counted. */
-function updateHint() {
-  const hint = $("hint");
-  hint.textContent = state.drawing ? "Drag on any pane to draw the region. Press Esc to stop drawing."
-    : "Draw a region, or press Count cells to count what is on screen.";
-  hint.hidden = !state.drawing && (!!state.selection || state.running > 0 || panes.some((p) => p.result));
-}
-
-/** Connect a pane's viewer: it leads the others while the pointer is on it, and it can draw the region. */
+/** Connect a pane's viewer: it leads the others while the pointer is on it, and it shows and edits the region. */
 function wirePane(pane) {
   const viewer = pane.viewer;
   ["pointerenter", "pointerdown", "wheel"].forEach((e) => pane.view.addEventListener(e, () => { state.leader = pane; }, { passive: true }));
@@ -238,40 +219,6 @@ function wirePane(pane) {
   viewer.addHandler("zoom", lead);
   viewer.addHandler("pan", lead);
   // Opening an image removes the overlays, so a region drawn before the pane finished opening is drawn again.
-  viewer.addHandler("open", () => { if (state.selection) drawSelection(state.selection); });
-  let start = null;
-  viewer.addHandler("canvas-press", (e) => {
-    if (state.drawing || e.originalEvent.shiftKey) start = viewer.viewport.viewerElementToImageCoordinates(e.position);
-  });
-  viewer.addHandler("canvas-drag", (e) => {
-    if (!start) return;
-    e.preventDefaultAction = true; // stop the viewer from panning while a rectangle is drawn
-    const now = viewer.viewport.viewerElementToImageCoordinates(e.position);
-    state.selection = {
-      x: Math.round(Math.min(start.x, now.x)), y: Math.round(Math.min(start.y, now.y)),
-      w: Math.round(Math.abs(now.x - start.x)), h: Math.round(Math.abs(now.y - start.y)),
-    };
-    drawSelection(state.selection);
-  });
-  viewer.addHandler("canvas-release", () => {
-    if (!start) return;
-    start = null;
-    setDrawing(false);
-    if (state.selection && (state.selection.w < 4 || state.selection.h < 4)) clearSelection();
-    else if (state.selection) { forgetRuns(); clearCounts(); drawSelection(state.selection); setNotice("Region drawn. Press Count cells."); }
-  });
-  viewer.addHandler("canvas-click", (e) => { if (state.drawing || e.originalEvent.shiftKey) e.preventDefaultAction = true; });
-}
-
-/** The visible part of the image in the leading pane, in image pixels. */
-function visibleRegion() {
-  const viewer = (state.leader || panes[0]).viewer;
-  const bounds = viewer.viewport.viewportToImageRectangle(viewer.viewport.getBounds(true));
-  return { x: Math.round(bounds.x), y: Math.round(bounds.y), w: Math.round(bounds.width), h: Math.round(bounds.height) };
-}
-
-/** Keep the region inside the image so the server never gets negative coordinates. */
-function clampToImage(r) {
-  const x = Math.max(0, r.x), y = Math.max(0, r.y);
-  return { x, y, w: Math.max(1, Math.min(r.w - (x - r.x), state.image.width - x)), h: Math.max(1, Math.min(r.h - (y - r.y), state.image.height - y)) };
+  viewer.addHandler("open", drawOutline);
+  wireRegion(pane);
 }
