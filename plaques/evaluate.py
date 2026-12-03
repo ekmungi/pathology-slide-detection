@@ -28,14 +28,24 @@ def predict_all(net, items, device, amp=True):
     return [detector.predict_maps(net, item["image"], device, amp=amp).astype(np.float16) for item in items]
 
 
-def score_photo(item, logits, settings, taus, scale, wells=True):
-    """Returns the per-photo raw counts: AP tuples per tau, centre tp/fp/fn, per-well counts and (with wells) well AP."""
-    out = detector.decode(logits.astype(np.float32), settings, wells=wells)
+def score_decoded(item, out, radius, taus, wells=True):
+    """Returns the per-photo raw counts of decoded output against one photo's labels, both at the same pixel scale.
+
+    item holds plaque_labels, well_labels and centres; out holds ys, xs, plaque_labels and well_labels; radius is the
+    centre-matching radius in that scale's pixels. The result has AP tuples per tau, centre tp/fp/fn, per-well counts
+    and (with wells) the well AP tuples.
+    """
     pred_points = np.stack([out["ys"], out["xs"]], axis=1).astype(np.float32)
     return {"ap": metrics.image_scores(item["plaque_labels"], out["plaque_labels"], taus),
-            "centre": metrics.centre_counts(item["centres"], pred_points, RADIUS_FULL * scale),
+            "centre": metrics.centre_counts(item["centres"], pred_points, radius),
             "wells": metrics.per_well_counts(item["well_labels"], item["centres"], pred_points),
             "well_ap": metrics.image_scores(item["well_labels"], out["well_labels"], (0.5,)) if wells else None}
+
+
+def score_photo(item, logits, settings, taus, scale, wells=True):
+    """Returns the per-photo raw counts (see score_decoded) of one photo's logits decoded with `settings`."""
+    out = detector.decode(logits.astype(np.float32), settings, wells=wells)
+    return score_decoded(item, out, RADIUS_FULL * scale, taus, wells)
 
 
 def summarise(per_photo, taus, prefix):

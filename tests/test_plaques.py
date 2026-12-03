@@ -9,7 +9,7 @@ torch = pytest.importorskip("torch")
 
 import models  # noqa: E402
 import train as root_train  # noqa: E402
-from plaques import detector, evaluate, export, metrics, patches, splits, vacv  # noqa: E402
+from plaques import detector, evaluate, export, metrics, patches, report, splits, vacv  # noqa: E402
 from plaques import train as plaque_train  # noqa: E402
 
 
@@ -189,3 +189,38 @@ def test_model_card_declares_the_task_and_decoding():
     card = export.model_card("plaques/exp-001/run-001", {"threshold_logit": -0.5})
     assert card["task"] == "viral-plaques" and card["classes"] == ["plaque", "well"]
     assert card["decoding"]["threshold_logit"] == -0.5 and card["decoding"]["scale"] == 0.5
+
+
+def perfect_logits(item):
+    """Returns working-scale logits that mark exactly the true centres, plaque area and well area of a prepared photo."""
+    logits = np.full((3, *item["plaque_area"].shape), -8.0, np.float32)
+    ys, xs = np.rint(item["centres"]).astype(int).T
+    logits[0, ys, xs] = 8.0
+    logits[1][item["plaque_area"] > 0] = 8.0
+    logits[2][item["well_area"] > 0] = 8.0
+    return logits
+
+
+def test_a_perfect_prediction_mapped_to_full_resolution_still_scores_perfectly():
+    image, plaques, wells = synthetic_photo()
+    item = vacv.prepare(image, plaques, wells, 0.5)
+    out = detector.decode(perfect_logits(item), {"scale": 0.5, "well_min_area": 10})
+    full = report.to_full_resolution(out, 0.5, plaques.shape)
+    assert full["plaque_labels"].shape == plaques.shape
+    truth = {"plaque_labels": plaques, "well_labels": wells, "centres": vacv.label_centres(plaques)}
+    scores = evaluate.summarise([evaluate.score_decoded(truth, full, evaluate.RADIUS_FULL, (0.5,))], (0.5,), "t")
+    assert scores["t_ap_0.5"] == 1.0 and scores["t_f1"] == 1.0 and scores["t_count_mae"] == 0.0
+
+
+def test_report_reads_the_test_photos_once_through_the_viewer_adapter(tmp_path, monkeypatch):
+    folder = tmp_path / "run" / "model"
+    export.export_model(detector.UNet().state_dict(), folder, "plaques/scratch/smoke-001", {"well_min_area": 10})
+    monkeypatch.setattr(report, "test_photos", lambda data_dir: iter([("a.tif", *synthetic_photo(2))]))
+    assert report.main(["--model", str(folder), "--device", "cpu"]) == 0
+    written = json.loads((tmp_path / "run" / report.REPORT_NAME).read_text())
+    assert written["photos"] == 1 and written["per_photo"][0]["true_plaques"] == 4
+    assert {"test_ap_0.5", "test_full_ap_0.5", "test_full_iou_r_0.1", "test_full_count_mae"} <= set(written)
+    with pytest.raises(SystemExit):
+        report.main(["--model", str(folder), "--device", "cpu"])
+    assert report.main(["--model", str(folder), "--device", "cpu", "--again"]) == 0
+    assert len(list((tmp_path / "run").glob("test_report*.json"))) == 2
