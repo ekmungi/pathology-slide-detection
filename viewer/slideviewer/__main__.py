@@ -29,6 +29,22 @@ def pick_device(requested: str) -> str:
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
+OWN_ADAPTER = "centre_map_unet"  # the adapter of the model folders this project's training writes
+
+
+def models_to_warm(specs) -> tuple[str, ...]:
+    """The ids to load at start-up: our first fast model and the first fast community model.
+
+    That is the pair a demonstration compares. When a group has none, the next fast model takes
+    its place, up to LOADED_MODELS. Slow models and the classical finder are never warmed.
+    """
+    fast = [s for s in specs if s.available and not s.slow and s.id != "classic"]
+    own = [s.id for s in fast if s.adapter == OWN_ADAPTER][:1]
+    other = [s.id for s in fast if s.adapter != OWN_ADAPTER][:1]
+    picked = own + other + [s.id for s in fast if s.id not in own + other]
+    return tuple(picked[:LOADED_MODELS])
+
+
 def main() -> None:
     """Parse the command line, build the app and serve it on this computer only."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -48,10 +64,8 @@ def main() -> None:
     device = pick_device(args.device)
     logging.getLogger("slideviewer").info("data %s, models %s, device %s", args.data, args.models, device)
 
-    # The first models in the list are loaded and run once in the background, so the first run is fast
-    warm = () if args.no_warm else tuple(
-        spec.id for spec in list_models(args.models) if spec.available and not spec.slow and spec.id != "classic"
-    )[:LOADED_MODELS]
+    # Two models are loaded and run once in the background, so the first run with either is fast
+    warm = () if args.no_warm else models_to_warm(list_models(args.models))
     url = f"http://127.0.0.1:{args.port}"
     if not args.no_browser:
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
