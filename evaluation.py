@@ -54,7 +54,9 @@ def export_model(model, folder, name, extra=None):
         "name": name, "architecture": "unet_resnet34", "classes": list(conic.CLASSES),
         "target_classes": list(conic.TARGET_CLASSES), "mpp": conic.MPP, "patch_size": conic.PATCH_SIZE,
         "normalisation": {"mean": conic.IMAGENET_MEAN.tolist(), "std": conic.IMAGENET_STD.tolist()},
-        "output": "centre maps; detections are peaks above 0.5 at least 3 pixels apart",
+        "output": f"centre maps; detections are peaks above probability 0.5 at least {decode.MIN_DISTANCE} pixels apart",
+        # The decoding rule as numbers, so an application can decode as training scored; tune_decode.py may change them
+        "threshold_logit": decode.logit(decode.THRESHOLD), "min_distance": decode.MIN_DISTANCE,
         "adapter": "centre_map_unet", **(extra or {}),
     }
     (folder / "model.json").write_text(json.dumps(description, indent=2))
