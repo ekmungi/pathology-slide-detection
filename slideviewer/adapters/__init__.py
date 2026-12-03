@@ -1,0 +1,131 @@
+"""The model adapter: every model, community or our own, loads and runs the same way.
+
+A model is a folder under models/ with a model.json and its weights. model.json names an
+adapter: a built-in one ("classic", "kongnet", "hovernet") or a Python file in the folder
+("detector.py:Detector"). The adapter's class has load(folder, device) and detect(region),
+where region is an RGB array at the model's µm per pixel and each returned cell is
+{"x", "y", "cls", "score"} in region pixels.
+"""
+
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import inspect
+import json
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+# Built-in adapters, imported only when a model that uses them is loaded, so that the app
+# starts without PyTorch when only the classic model is used.
+BUILTIN_ADAPTERS = {
+    "classic": "slideviewer.adapters.classic:ClassicNuclei",
+    "kongnet": "slideviewer.adapters.kongnet:KongNetDetector",
+    "hovernet": "slideviewer.adapters.hovernet:HoVerNetDetector",
+}
+
+# Cards for the community models: they appear in the model list and become available once
+# their weights are downloaded into models/<id>/.
+CARDS_DIR = Path(__file__).resolve().parent.parent / "model_cards"
+
+CLASSIC = {
+    "name": "Classical nucleus finder (no AI, for testing)",
+    "adapter": "classic",
+    "mpp": 0.5,
+    "classes": ["nucleus"],
+    "target_classes": ["nucleus"],
+    "description": "Finds dark haematoxylin-stained nuclei by thresholding; no training, no classes.",
+}
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    """What the app knows about a model before loading it."""
+
+    id: str
+    name: str
+    adapter: str
+    mpp: float
+    classes: tuple[str, ...]
+    target_classes: tuple[str, ...]
+    folder: Path | None = None
+    weights: str | None = None
+    description: str = ""
+    available: bool = True
+    error: str = ""
+    colors: dict = field(default_factory=dict)
+
+    def public(self) -> dict:
+        """The fields the browser needs."""
+        return {
+            "id": self.id, "name": self.name, "mpp": self.mpp, "classes": list(self.classes),
+            "target_classes": list(self.target_classes), "description": self.description,
+            "available": self.available, "error": self.error, "colors": self.colors,
+        }
+
+
+def _spec(model_id: str, card: dict, folder: Path | None) -> ModelSpec:
+    """Build a spec from a model.json dictionary. Raises KeyError or ValueError when it is invalid."""
+    weights = card.get("weights")
+    available = weights is None or (folder is not None and (folder / weights).is_file())
+    classes = tuple(card["classes"])
+    return ModelSpec(
+        id=model_id, name=card.get("name", model_id), adapter=card["adapter"], mpp=float(card["mpp"]),
+        classes=classes, target_classes=tuple(card.get("target_classes", classes)), folder=folder,
+        weights=weights, description=card.get("description", ""), available=available,
+        error="" if available else f"weights file {weights} not found in models/{model_id}/",
+        colors=card.get("colors", {}),
+    )
+
+
+def list_models(models_dir: Path | None) -> list[ModelSpec]:
+    """Return the built-in model, the community cards and every folder under models_dir."""
+    specs = {"classic": _spec("classic", CLASSIC, None)}
+    for card_path in sorted(CARDS_DIR.glob("*.json")):
+        model_id = card_path.stem
+        folder = Path(models_dir) / model_id if models_dir else None
+        specs[model_id] = _spec(model_id, json.loads(card_path.read_text()), folder)
+    if models_dir and Path(models_dir).is_dir():
+        for card_path in sorted(Path(models_dir).glob("*/model.json")):
+            folder = card_path.parent
+            try:
+                specs[folder.name] = _spec(folder.name, json.loads(card_path.read_text()), folder)
+            except (ValueError, KeyError, TypeError) as error:
+                log.warning("model folder %s is not usable: %s", folder, error)
+                specs[folder.name] = ModelSpec(
+                    id=folder.name, name=folder.name, adapter="", mpp=0.5, classes=(), target_classes=(),
+                    folder=folder, available=False, error=f"model.json is not valid: {error}",
+                )
+    return list(specs.values())
+
+
+def _adapter_class(spec: ModelSpec) -> type:
+    """Find the adapter class: a built-in one, or "file.py:Class" inside the model folder."""
+    if spec.adapter in BUILTIN_ADAPTERS:
+        module_name, class_name = BUILTIN_ADAPTERS[spec.adapter].split(":")
+        return getattr(importlib.import_module(module_name), class_name)
+    file_name, class_name = spec.adapter.split(":")
+    module_spec = importlib.util.spec_from_file_location(f"model_{spec.id}", spec.folder / file_name)
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    return getattr(module, class_name)
+
+
+def load_detector(spec: ModelSpec, device: str):
+    """Create and load a model's detector. Raises RuntimeError when the model is not available."""
+    if not spec.available:
+        raise RuntimeError(spec.error or f"model {spec.id} is not available")
+    detector = _adapter_class(spec)()
+    detector.load(spec.folder, device)
+    for name in ("classes", "target_classes", "mpp"):
+        if not hasattr(detector, name):
+            setattr(detector, name, getattr(spec, name))
+    return detector
+
+
+def accepts_cancel(detector) -> bool:
+    """True when the detector's detect() takes a cancel callback, so a run can stop mid-region."""
+    return "cancel" in inspect.signature(detector.detect).parameters

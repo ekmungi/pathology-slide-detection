@@ -1,0 +1,10 @@
+{
+  "name": "HoVer-Net, trained on PanNuke (community model)",
+  "adapter": "hovernet",
+  "weights": "hovernet_fast-pannuke.pth",
+  "mpp": 0.25,
+  "patch_size": 256,
+  "classes": ["neoplastic", "inflammatory", "connective", "dead", "epithelial"],
+  "target_classes": ["inflammatory"],
+  "description": "Nucleus segmentation and classification model from TIAToolbox, trained on PanNuke. Its single inflammatory class covers lymphocytes, plasma cells, neutrophils and eosinophils together. Weights: CC BY-NC-SA 4.0, research use only."
+}
