@@ -91,17 +91,41 @@ def test_unknown_architecture_is_refused(tmp_path):
         load_detector(spec, "cpu")
 
 
+def _logits(probabilities: dict, shape=(1, 2, 20, 20)):
+    """A logit map that is very negative everywhere except at the given (b, c, y, x) probabilities."""
+    import torch
+
+    logits = torch.full(shape, -10.0)
+    for index, p in probabilities.items():
+        logits[index] = torch.logit(torch.tensor(p))
+    return logits
+
+
 def test_peaks_follow_the_training_rule():
-    """A peak is the largest value within 3 pixels and above 0.5, as the training code decodes."""
+    """A peak is the largest value within 3 pixels and above probability 0.5, as the training code decodes."""
+    from slideviewer.adapters.centre_map import find_peaks
+
+    logits = _logits({
+        (0, 0, 5, 5): 0.9,    # a peak of class 0
+        (0, 0, 5, 7): 0.8,    # 2 pixels from a stronger value: not a peak
+        (0, 0, 15, 15): 0.4,  # below the threshold
+        (0, 1, 10, 12): 0.7,  # a peak of class 1
+    })
+    cells = find_peaks(logits, ["a", "b"])[0]
+    assert sorted((c["cls"], c["x"], c["y"]) for c in cells) == [("a", 5.0, 5.0), ("b", 12.0, 10.0)]
+    assert {c["cls"]: round(c["score"], 3) for c in cells} == {"a": 0.9, "b": 0.7}
+
+
+def test_confident_nucleus_is_one_peak_not_a_flat_top():
+    """Logits above about 16.7 all round to probability 1.0 in float32; they must still give one peak."""
     import torch
 
     from slideviewer.adapters.centre_map import find_peaks
 
-    prob = torch.zeros(1, 2, 20, 20)
-    prob[0, 0, 5, 5] = 0.9   # a peak of class 0
-    prob[0, 0, 5, 7] = 0.8   # 2 pixels from a stronger value: not a peak
-    prob[0, 0, 15, 15] = 0.4  # below the threshold
-    prob[0, 1, 10, 12] = 0.7  # a peak of class 1
-    cells = find_peaks(prob, ["a", "b"])[0]
-    assert sorted((c["cls"], c["x"], c["y"]) for c in cells) == [("a", 5.0, 5.0), ("b", 12.0, 10.0)]
-    assert cells[0]["score"] == pytest.approx(0.9) or cells[1]["score"] == pytest.approx(0.9)
+    logits = torch.full((1, 1, 20, 20), -10.0)
+    logits[0, 0, 10, 10] = 20.0  # the centre of a very confident nucleus
+    logits[0, 0, 10, 11] = 18.0  # its neighbours, also far above 16.7
+    logits[0, 0, 11, 10] = 17.0
+    cells = find_peaks(logits, ["a"])[0]
+    assert [(c["x"], c["y"]) for c in cells] == [(10.0, 10.0)]
+    assert cells[0]["score"] == pytest.approx(1.0)
