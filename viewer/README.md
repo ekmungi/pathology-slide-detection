@@ -43,8 +43,9 @@ tile by tile and runs the model; the browser shows the slide with OpenSeadragon.
    panes queue; each pane says whether its model is running or waiting, and fills in when its model
    finishes. Each cell is a dot coloured by class, and the card at the bottom of the pane gives the
    count of the model's target cells and their density; a click on the card opens the count per
-   class, whose boxes show and hide each class. While runs go on, the button reads **Cancel** (Esc
-   does the same).
+   class, whose boxes show and hide each class. On a labelled picture the score table has the same
+   boxes, which hide a class's dots and its rings together. Each pane keeps its own choice. While
+   runs go on, the button reads **Cancel** (Esc does the same).
 
    **Class colours** at the foot of the panel has a colour picker per class for the models' dots
    and one for the pathologists' rings. The choices are kept in this browser, as are the task, the
@@ -142,6 +143,11 @@ page override:
 {"panes": 4, "line_up": ["truth", "exp-003-run-001", "kongnet-conic", "hovernet-pannuke"], "marks": true,
  "colors": {"found": {"lymphocyte": "#22d3ee"}, "marked": {"lymphocyte": "#ffffff"}}}
 ```
+
+The protocol applies when a case opens for the first time. A case opened again shows what it held
+when it was left: the layout, each pane's model, results and hidden classes, the zoom, the region
+drawn and the region counted. A model still running when the case was left says so, and **Count
+cells** runs it again. The page keeps the last twelve cases this way until it is reloaded.
 
 ## Ground truth on labelled pictures
 

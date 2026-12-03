@@ -11,6 +11,7 @@ const BUSY_DELAY_MS = 250; // a run that ends sooner shows no Cancel button, so 
 const state = {
   tasks: [], task: null, images: [], image: null, models: {}, layout: 4, selection: null, drawing: false,
   runSeq: 0, running: 0, group: null, splitTiles: 0, leader: null, counted: null, cancelling: false, busyTimer: null,
+  cases: new Map(), // image id -> the case's view when it was left (cases.js)
 };
 
 /** GET or POST JSON; throws an Error carrying the server's message on failure. */
@@ -64,29 +65,39 @@ function fillPaneChoices() {
   panes.forEach((p) => { p.setChoices(models, labelled, standIn(p, models)); });
 }
 
-async function openTask(id) {
-  forgetRuns();
-  state.task = id;
-  localStorage.setItem(REMEMBER.task, id);
-  panel.showTasks(state.tasks, id);
-  state.images = await api(`/api/images?task=${encodeURIComponent(id)}`);
-  // The task's hanging protocol: its panes, the model in each, whether the marks show, its colours.
-  const protocol = (state.tasks.find((t) => t.id === id) || {}).protocol || {};
-  setProtocolColors(protocol.colors);
+/** The active task's protocol file, or an empty one. */
+const taskProtocol = () => (state.tasks.find((t) => t.id === state.task) || {}).protocol || {};
+
+/** The task's hanging protocol, for a case opened for the first time: its panes, the model in each, whether the marks show. */
+function applyProtocol() {
+  const protocol = taskProtocol();
   if (typeof protocol.marks === "boolean") $("show-marks").checked = protocol.marks;
-  const named = (protocol.line_up || []).filter((m) => m === TRUTH || (state.models[m] && state.models[m].task === id));
+  const named = (protocol.line_up || []).filter((m) => m === TRUTH || (state.models[m] && state.models[m].task === state.task));
   const line = unique([...named, ...lineUp(taskModels())]);
   panes.forEach((p, i) => { p.wanted = line[i] || line[line.length - 1] || TRUTH; });
   if (protocol.panes) setLayout(protocol.panes);
+}
+
+async function openTask(id) {
+  keepCase();
+  forgetRuns();
+  state.task = id;
+  state.image = null; // the case just kept is not kept again under the new task's choices
+  localStorage.setItem(REMEMBER.task, id);
+  panel.showTasks(state.tasks, id);
+  state.images = await api(`/api/images?task=${encodeURIComponent(id)}`);
+  setProtocolColors(taskProtocol().colors);
   const models = taskModels();
   panel.showColors(unique([...models.flatMap((m) => m.classes), "lymphocyte", "plasma", "neutrophil", "eosinophil", "epithelial", "connective"]));
   const last = localStorage.getItem(REMEMBER.image);
   panel.showImages(state.images, null);
-  if (!state.images.length) { fillPaneChoices(); setNotice(""); return; }
+  if (!state.images.length) { applyProtocol(); fillPaneChoices(); setNotice(""); return; }
   await openImage(state.images.some((i) => i.id === last) ? last : state.images[0].id);
 }
 
+/** Open a case: as it was left when it was open before, otherwise as the task's protocol says. */
 async function openImage(id) {
+  keepCase();
   forgetRuns();
   clearSelection();
   setError("");
@@ -94,8 +105,15 @@ async function openImage(id) {
   state.image = await api(`/api/images/${encodeURIComponent(id)}`);
   localStorage.setItem(REMEMBER.image, id);
   panel.markImage(id);
+  const saved = state.cases.get(id);
+  if (saved) panes.forEach((p, i) => { p.wanted = saved.panes[i].wanted; });
+  else applyProtocol();
   fillPaneChoices();
-  panes.forEach((p) => p.open(state.image));
+  panes.forEach((p) => p.open(state.image, saved ? saved.view : null));
+  if (saved) {
+    setLayout(saved.layout);
+    restoreCase(saved);
+  }
   setNotice(state.image.mpp_assumed ? `This picture has no resolution; the viewer assumes ${state.image.mpp} µm per pixel.` : "");
   updateHint();
 }
@@ -184,6 +202,8 @@ function wirePane(pane) {
   const lead = (e) => { if (state.leader === pane) follow(pane, !!e.immediately); };
   viewer.addHandler("zoom", lead);
   viewer.addHandler("pan", lead);
+  // Opening an image removes the overlays, so a region drawn before the pane finished opening is drawn again.
+  viewer.addHandler("open", () => { if (state.selection) drawSelection(state.selection); });
   let start = null;
   viewer.addHandler("canvas-press", (e) => {
     if (state.drawing || e.originalEvent.shiftKey) start = viewer.viewport.viewerElementToImageCoordinates(e.position);

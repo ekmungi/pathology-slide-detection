@@ -98,15 +98,50 @@ class Pane {
     this.select.value = this.shown;
   }
 
-  /** Show a new image: forget the results and open it, unless it is already open. */
-  open(image) {
+  /**
+   * Show a new image: forget the results and open it, unless it is already open. view {zoom, x, y}
+   * (viewport coordinates, the same in every pane) is where to look once it is open; null for the
+   * whole image.
+   */
+  open(image, view = null) {
     this.image = image;
     this.region = null;
     this.clear();
-    if (this.opened === image.id) return;
+    if (this.opened === image.id) {
+      if (view) this.showView(view);
+      return;
+    }
     this.opened = image.id;
     this.viewer.viewport.maxZoomPixelRatio = Math.max(image.width, image.height) <= SMALL_PICTURE ? TILE_ZOOM : SLIDE_ZOOM;
+    // The check matters when images are switched quickly: only this image's opening takes the view.
+    if (view) this.viewer.addOnceHandler("open", () => { if (this.opened === image.id) this.showView(view); });
     this.viewer.open(`/dz/${encodeURIComponent(image.id)}.dzi`);
+  }
+
+  /** Move straight to a zoom and centre, in viewport coordinates. */
+  showView(view) {
+    this.viewer.viewport.zoomTo(view.zoom, null, true);
+    this.viewer.viewport.panTo(new OpenSeadragon.Point(view.x, view.y), true);
+  }
+
+  /** What this pane holds for the open case, so that going back to the case can show it again. */
+  snapshot() {
+    return {
+      wanted: this.wanted, shown: this.shown, region: this.region, result: this.result, pooled: this.pooled,
+      hidden: [...this.hidden], expanded: this.expanded, stopped: this.pending,
+    };
+  }
+
+  /** Show what snapshot() kept, unless the pane now shows another model, whose results these are not. */
+  restore(saved) {
+    if (!saved || saved.shown !== this.shown) return;
+    this.region = saved.region;
+    this.result = saved.result;
+    this.pooled = saved.pooled;
+    this.hidden = new Set(saved.hidden);
+    this.expanded = saved.expanded;
+    if (saved.stopped && !saved.result) this.setState("Stopped when you left this case. Count cells runs it again.");
+    this.render();
   }
 
   /** Forget the run's results and the pooled score; the marks of a ground-truth pane stay. */
@@ -177,15 +212,16 @@ class Pane {
     const options = this.hooks.options();
     const marked = unique(r.truth.map((t) => t.cls));
     const truthColors = Object.fromEntries(marked.map((n, i) => [n, classColor("marked", n, null, i)]));
-    this.dots.show(r.cells, colors, new Set([...names, ...marked]), this.image.mpp, {
+    const visible = new Set([...names, ...marked].filter((n) => !this.hidden.has(n)));
+    this.dots.show(r.cells, colors, visible, this.image.mpp, {
       truth: options.marks ? r.truth : [], ringRadius: r.pairing.radius, onlyMistakes: options.onlyMistakes, truthColors,
     });
     const any = r.rows.find((row) => row.name === ANY_NUCLEUS);
     const extra = any.found - any.tp;
-    const scores = scoreRows(r.rows, model.target_classes, colors);
+    const scores = scoreRows(r.rows, model.target_classes, colors, this.hidden, (name, shown) => this.toggleClass(name, shown));
     const table = make("table", "scores");
     const head = make("tr");
-    ["Class", "Marked", "Found", "Precision", "Recall", "F1"].forEach((t, i) => head.append(make("th", i ? "num" : "", t)));
+    ["", "Class", "Marked", "Found", "Precision", "Recall", "F1"].forEach((t, i) => head.append(make("th", i > 1 ? "num" : i ? "" : "toggle", t)));
     table.append(make("thead"), make("tbody"));
     table.tHead.append(head);
     table.tBodies[0].append(...scores.rows);
@@ -221,11 +257,14 @@ class Pane {
     [["toggle", ""], ["", "Class"], ["num", "Cells"], ["num", "per mm²"]].forEach(([c, t]) => head.append(make("th", c, t)));
     table.append(make("thead"), make("tbody"));
     table.tHead.append(head);
-    table.tBodies[0].append(...countRows(counts, targets, colors, area, this.hidden, (name, shown) => {
-      this.hidden = new Set(shown ? [...this.hidden].filter((n) => n !== name) : [...this.hidden, name]);
-      this.render();
-    }));
+    table.tBodies[0].append(...countRows(counts, targets, colors, area, this.hidden, (name, shown) => this.toggleClass(name, shown)));
     return table;
+  }
+
+  /** Show or hide one class's dots and rings in this pane. */
+  toggleClass(name, shown) {
+    this.hidden = new Set(shown ? [...this.hidden].filter((n) => n !== name) : [...this.hidden, name]);
+    this.render();
   }
 
   /** The whole development split's pooled score, or the button that computes it (CoNIC models only). */

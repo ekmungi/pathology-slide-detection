@@ -22,6 +22,18 @@ function numberCell(text, scarce = false) {
   return td;
 }
 
+/** The box that shows or hides a class on the image; onToggle(name, shown) is called when it changes. */
+function toggleCell(name, hidden, onToggle) {
+  const box = make("input");
+  box.type = "checkbox";
+  box.checked = !hidden.has(name);
+  box.setAttribute("aria-label", `Show ${classLabel(name)} on the image`);
+  box.addEventListener("change", () => onToggle(name, box.checked));
+  const cell = make("td", "toggle");
+  cell.append(box);
+  return cell;
+}
+
 /** A class's name cell, with its colour swatch. */
 function labelCell(name, color) {
   const td = make("td", "label");
@@ -47,13 +59,17 @@ function orderedRows(rows, targets) {
 }
 
 /**
- * Score table rows (Class, Marked, Found, Precision, Recall, F1). Returns {rows, few}: few says
- * whether any row is greyed for resting on fewer than FEW_CELLS marked cells.
+ * Score table rows (show box, Class, Marked, Found, Precision, Recall, F1). A class's box hides its
+ * dots and its rings. Returns {rows, few}: few says whether any row is greyed for resting on fewer
+ * than FEW_CELLS marked cells.
  */
-function scoreRows(rows, targets, colors) {
+function scoreRows(rows, targets, colors, hidden, onToggle) {
   let few = false;
   const built = orderedRows(rows, targets).map((row) => {
-    const tr = make("tr", row.name === ANY_NUCLEUS ? "sum" : "");
+    const sum = row.name === ANY_NUCLEUS;
+    const tr = make("tr", sum ? "sum" : "");
+    tr.classList.toggle("off", hidden.has(row.name));
+    tr.append(sum ? make("td", "toggle") : toggleCell(row.name, hidden, onToggle));
     const label = row.name === ANY_NUCLEUS ? make("td", "label", "All nuclei, any type") : labelCell(row.name, colors[row.name]);
     const scarce = row.true < FEW_CELLS;
     few = few || scarce;
@@ -73,15 +89,8 @@ function countRows(counts, targets, colors, area, hidden, onToggle) {
   return [...targets, ...others].map((name) => {
     const tr = make("tr", targets.includes(name) ? "" : "other");
     tr.classList.toggle("off", hidden.has(name));
-    const box = make("input");
-    box.type = "checkbox";
-    box.checked = !hidden.has(name);
-    box.setAttribute("aria-label", `Show ${classLabel(name)} on the image`);
-    box.addEventListener("change", () => onToggle(name, box.checked));
-    const toggle = make("td", "toggle");
-    toggle.append(box);
     const count = counts[name] || 0;
-    tr.append(toggle, labelCell(name, colors[name]), numberCell(number(count)), numberCell(area > 0 ? number(Math.round(count / area)) : "–"));
+    tr.append(toggleCell(name, hidden, onToggle), labelCell(name, colors[name]), numberCell(number(count)), numberCell(area > 0 ? number(Math.round(count / area)) : "–"));
     return tr;
   });
 }
