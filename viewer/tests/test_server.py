@@ -47,6 +47,12 @@ def test_requests_naming_this_computer_are_served(client):
         assert client.get("/api/images", headers={"Host": host}).status_code == 200
 
 
+def test_page_and_scripts_are_revalidated_on_every_load(client):
+    # After an update the browser must fetch the new page, never show a cached old one
+    assert client.get("/").headers["Cache-Control"] == "no-cache"
+    assert client.get("/static/app.js").headers["Cache-Control"] == "no-cache"
+
+
 def test_unknown_image_is_404(client):
     assert client.get("/api/images/nope").status_code == 404
     assert client.get("/dz/nope.dzi").status_code == 404

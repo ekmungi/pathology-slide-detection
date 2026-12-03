@@ -49,8 +49,8 @@ class DotLayer {
     const origin = vp.imageToViewerElementCoordinates(new OpenSeadragon.Point(0, 0));
     const unit = vp.imageToViewerElementCoordinates(new OpenSeadragon.Point(1000, 0));
     const scale = (unit.x - origin.x) / 1000;
-    // A dot about 3 µm across, kept between 2 and 7 screen pixels so it reads at every zoom.
-    const radius = Math.max(2, Math.min(7, (1.5 / this.mpp) * scale));
+    // A dot about 3 µm across (mpp is the slide's µm per pixel), kept between 2.5 and 8 screen pixels.
+    const radius = Math.max(2.5, Math.min(8, (1.5 / this.mpp) * scale));
 
     ctx.lineWidth = 1;
     ctx.strokeStyle = "rgba(0,0,0,0.85)";

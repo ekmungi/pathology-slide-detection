@@ -11,7 +11,8 @@ from pathlib import Path
 
 import uvicorn
 
-from slideviewer.server import create_app
+from slideviewer.adapters import list_models
+from slideviewer.server import LOADED_MODELS, create_app
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -35,6 +36,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
     parser.add_argument("--device", default="auto", help="auto, cuda or cpu")
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser tab")
+    parser.add_argument("--no-warm", action="store_true", help="do not load the first models at start-up")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -43,10 +45,15 @@ def main() -> None:
     device = pick_device(args.device)
     logging.getLogger("slideviewer").info("data %s, models %s, device %s", args.data, args.models, device)
 
+    # The first models in the list are loaded and run once in the background, so the first run is fast
+    warm = () if args.no_warm else tuple(
+        spec.id for spec in list_models(args.models) if spec.available and not spec.slow and spec.id != "classic"
+    )[:LOADED_MODELS]
     url = f"http://127.0.0.1:{args.port}"
     if not args.no_browser:
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
-    uvicorn.run(create_app(args.data, args.models, device), host="127.0.0.1", port=args.port, log_level="warning")
+    app = create_app(args.data, args.models, device, warm=warm)
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":

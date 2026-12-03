@@ -13,6 +13,7 @@ import threading
 from collections import OrderedDict
 from pathlib import Path
 
+import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -31,6 +32,10 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 # Loaded models kept in memory; two fit comfortably in the 11 GB of an RTX 2080 Ti.
 LOADED_MODELS = 2
+
+# A blank region run once through each warmed model at start-up: 5 x 4 patches of 224 valid pixels,
+# so one full batch of 16 and one partial batch load every GPU kernel a real run needs.
+WARM_REGION = (896, 1120)
 
 # The only names a browser on this computer uses for the server. A web page that points its own
 # domain name at 127.0.0.1 (DNS rebinding) still sends that domain as the Host, so it is refused.
@@ -78,6 +83,10 @@ class Library:
             raise HTTPException(404, "unknown model")
         return specs[model_id]
 
+    def is_loaded(self, model_id: str) -> bool:
+        """Whether the model is already in memory, so a run needs no loading time."""
+        return model_id in self._detectors
+
     def detector(self, spec: ModelSpec):
         """The loaded detector, loading it on first use and keeping the most recent ones."""
         if spec.id in self._detectors:
@@ -90,12 +99,42 @@ class Library:
         return detector
 
 
-def create_app(data_dir: Path, models_dir: Path, device: str) -> FastAPI:
-    """Build the app for a data folder (images) and a models folder (model folders)."""
+def warm_models(library: Library, runs: RunManager, model_ids) -> None:
+    """Load each model and run a blank region through it, so the first real run is as fast as later ones.
+
+    Runs in a background thread at start-up; a run asked for meanwhile waits for the current model.
+    """
+    for model_id in model_ids:
+        try:
+            spec = library.spec(model_id)
+
+            def work(ticket, spec=spec):
+                ticket.stage("warming", spec.name)
+                library.detector(spec).detect(np.full((*WARM_REGION, 3), 230, dtype=np.uint8))
+
+            runs.run(work, stage="warming")
+            log.info("model %s is ready", model_id)
+        except Exception:  # a model that fails here is reported when it is run
+            log.exception("could not prepare model %s", model_id)
+
+
+def create_app(data_dir: Path, models_dir: Path, device: str, warm: tuple[str, ...] = ()) -> FastAPI:
+    """Build the app for a data folder (images) and a models folder (model folders).
+
+    warm names models to load and run once in the background at start-up.
+    """
     app = FastAPI(title="Slide viewer")
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
     library = Library(data_dir, models_dir, device)
     runs = RunManager()
+
+    @app.middleware("http")
+    async def revalidate_page(request, call_next):
+        # The page and its scripts must never come from the browser's cache after the viewer is updated
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     @app.get("/api/images")
     def images() -> list[dict]:
@@ -132,9 +171,11 @@ def create_app(data_dir: Path, models_dir: Path, device: str) -> FastAPI:
         if not spec.available:
             raise HTTPException(503, spec.error)
 
-        def work(cancel):
+        def work(ticket):
+            if not library.is_loaded(spec.id):
+                ticket.stage("loading", spec.name)
             detector = library.detector(spec)
-            return detect_region(source, detector, request.x, request.y, request.w, request.h, cancel=cancel)
+            return detect_region(source, detector, request.x, request.y, request.w, request.h, cancel=ticket)
 
         try:
             result = runs.run(work)
@@ -149,9 +190,20 @@ def create_app(data_dir: Path, models_dir: Path, device: str) -> FastAPI:
             raise HTTPException(500, f"the model could not run: {error}") from None
         return {**result, "cancelled": False, "model": spec.id, "image": request.image}
 
+    @app.get("/api/progress")
+    def progress() -> dict:
+        return runs.status()
+
+    @app.post("/api/cancel")
+    def cancel() -> dict:
+        runs.cancel()
+        return {"cancelled": True}
+
     @app.get("/")
     def page() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html")
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    if warm:
+        threading.Thread(target=warm_models, args=(library, runs, warm), daemon=True, name="warm-models").start()
     return app

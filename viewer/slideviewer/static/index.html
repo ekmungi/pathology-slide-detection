@@ -3,35 +3,58 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Cell counter · research prototype</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cell counter (research prototype)</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header>
-    <h1>Cell counter <span class="tag">research prototype</span></h1>
-    <label>Image <select id="image"></select></label>
-    <label>Model <select id="model"></select></label>
-    <button id="select" title="Drag on the slide to select a region (or hold Shift and drag)">Select region</button>
-    <button id="visible" title="Clear the selection and use what is on screen">Use visible area</button>
-    <button id="run" class="primary" title="Run the model on the region">Run</button>
+  <header class="bar">
+    <div class="brand">
+      <h1>Cell counter</h1>
+      <span class="tag">Research prototype</span>
+    </div>
+    <div class="controls">
+      <label class="field"><span>Slide</span><select id="image"></select></label>
+      <label class="field"><span>Model</span><select id="model"></select></label>
+      <div class="group" role="group" aria-label="Region to count">
+        <button id="select" type="button" title="Drag on the slide to draw a region (or hold Shift and drag at any time)">Draw region</button>
+        <button id="visible" type="button" title="Clear the drawn region and count what is on screen">Use visible area</button>
+      </div>
+      <button id="run" class="primary" type="button">Count cells</button>
+    </div>
   </header>
   <main>
-    <div id="viewer"><canvas id="dots"></canvas></div>
+    <div id="viewer">
+      <canvas id="dots"></canvas>
+      <p id="hint" class="hint">Draw a region on the slide, or press Count cells to count what is on screen.</p>
+    </div>
     <aside>
-      <section id="status" class="muted">Choose a region, then press Run.</section>
-      <table id="counts">
-        <thead><tr><th></th><th>Class</th><th class="num">Count</th><th class="num">per mm²</th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <section id="summary" class="muted"></section>
-      <section id="error"></section>
-      <section id="about" class="muted small"></section>
+      <section id="progress" class="progress" hidden aria-live="polite">
+        <div class="progress-line"><span id="progress-text">Starting</span><span id="progress-time" class="num"></span></div>
+        <div class="track"><div id="progress-bar" class="fill"></div></div>
+      </section>
+      <section id="status" class="muted" aria-live="polite"></section>
+      <section id="error" class="error" role="alert"></section>
+      <section id="result" hidden>
+        <div class="headline">
+          <span id="total" class="total num"></span>
+          <span id="total-label" class="total-label"></span>
+        </div>
+        <p id="density" class="muted"></p>
+        <table id="counts">
+          <thead><tr><th class="toggle"><span class="sr-only">Show</span></th><th>Class</th><th class="num">Cells</th><th class="num">per mm²</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p id="run-info" class="muted small"></p>
+      </section>
+      <section id="about" class="about small"></section>
       <footer class="small muted">Research prototype for demonstration. Not validated for diagnostic or regulated use.</footer>
     </aside>
   </main>
   <script src="/static/vendor/openseadragon.min.js"></script>
   <script src="/static/classes.js"></script>
   <script src="/static/dots.js"></script>
+  <script src="/static/progress.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
