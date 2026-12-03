@@ -1,0 +1,52 @@
+[project]
+name = "slideviewer"
+version = "0.1.0"
+description = "Demonstration viewer: select a region of a pathology slide, run a cell detector, see the cells and their counts."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "numpy>=1.26",
+    "pillow>=10.4",
+    "scikit-image>=0.24",
+    "scipy>=1.13",
+    "openslide-python>=1.4",
+    "openslide-bin>=4.0",
+]
+
+[project.optional-dependencies]
+# Deep-learning models (PyTorch with graphics-card support, and TIAToolbox for the
+# community model architectures). Installed with: uv sync --extra gpu
+gpu = [
+    "torch>=2.5",
+    "tiatoolbox>=2.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+    "tifffile>=2024.8",
+]
+
+[tool.uv]
+package = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu126" }
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["slideviewer"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
