@@ -83,7 +83,8 @@ def training_classes() -> tuple[str, ...]:
 def warm_models(library: Library, runs: RunManager, model_ids) -> None:
     """Load each model and run a blank region through it, so the first real run is as fast as later ones.
 
-    Runs in a background thread at start-up; a run asked for meanwhile waits for the current model.
+    Runs in a background thread at start-up; a run asked for meanwhile waits for the current model,
+    and the next model's warm-up waits for that run. Warming never cancels a run.
     """
     for model_id in model_ids:
         try:
@@ -93,7 +94,7 @@ def warm_models(library: Library, runs: RunManager, model_ids) -> None:
                 ticket.stage("warming", spec.name)
                 library.detector(spec).detect(np.full((*WARM_REGION, 3), 230, dtype=np.uint8))
 
-            runs.run(work, stage="warming", label=model_id)
+            runs.run(work, stage="warming", label=model_id, background=True)
             log.info("model %s is ready", model_id)
         except Exception:  # a model that fails here is reported when it is run
             log.exception("could not prepare model %s", model_id)

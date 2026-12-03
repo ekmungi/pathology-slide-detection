@@ -1,0 +1,241 @@
+// One pane of the split view: its own viewer, its own choice of model, its marks and a results card.
+// All panes show the same image, move together and count the same region; each runs its own model.
+
+const TRUTH = "truth"; // the pane choice that shows the pathologists' marks instead of a model
+const RING_RADIUS = 6; // the pairing distance in image pixels (3 µm at 0.5 µm per pixel), as the server pairs
+const TILE_ZOOM = 8, SLIDE_ZOOM = 2; // a small picture may be enlarged to fill the pane; a slide may not
+const SMALL_PICTURE = 2048; // pixels: a picture no wider or taller than this is a tile, not a slide
+
+/** Fill a <select> with options {value, text, disabled}. */
+function fillSelect(select, options) {
+  select.replaceChildren(...options.map((o) => {
+    const option = make("option", "", o.text);
+    option.value = o.value;
+    option.disabled = !!o.disabled;
+    return option;
+  }));
+}
+
+function modelLabel(m) {
+  if (!m.available) return `${m.name} (weights not downloaded)`;
+  return m.slow ? `${m.name} (slow)` : m.name;
+}
+
+const unique = (names) => [...new Set(names)];
+const inside = (mark, region) => !region
+  || (mark.x >= region.x && mark.y >= region.y && mark.x < region.x + region.w && mark.y < region.y + region.h);
+const areaText = (mm2) => `${mm2.toFixed(mm2 < 0.1 ? 3 : 2)} mm²`;
+
+class Pane {
+  /**
+   * @param index the pane's place, from 0
+   * @param host the element the pane is added to
+   * @param hooks {onModel(pane, id), onPooled(pane), options() -> {marks, onlyMistakes}, splitTiles() -> count}
+   */
+  constructor(index, host, hooks) {
+    this.index = index;
+    this.hooks = hooks;
+    this.wanted = null; // the choice made in this pane's list: a model id or TRUTH
+    this.shown = null; // what the pane shows: the choice, or a stand-in model when the image has no marks
+    this.models = [];
+    this.image = null;
+    this.opened = null; // the image id open in this pane's viewer
+    this.region = null; // the region last counted, in image pixels; null for the whole picture
+    this.result = null;
+    this.pooled = null;
+    this.pending = false;
+    this.expanded = false;
+    this.hidden = new Set();
+    this.build(host);
+  }
+
+  build(host) {
+    this.el = make("section", "pane");
+    const bar = make("header", "pane-bar");
+    this.select = make("select");
+    this.select.setAttribute("aria-label", `What pane ${this.index + 1} shows`);
+    this.select.addEventListener("change", () => this.hooks.onModel(this, this.select.value));
+    this.stateText = make("span", "pane-state");
+    this.fill = make("div", "fill");
+    this.track = make("div", "track");
+    this.track.append(this.fill);
+    this.track.hidden = true;
+    bar.append(this.select, this.stateText, this.track);
+    this.view = make("div", "pane-view");
+    const canvas = make("canvas", "dots");
+    this.card = make("div", "card");
+    this.card.hidden = true;
+    this.view.append(canvas, this.card);
+    this.el.append(bar, this.view);
+    host.append(this.el);
+    this.viewer = OpenSeadragon({
+      element: this.view, showNavigationControl: false, showNavigator: this.index === 0,
+      navigatorPosition: "BOTTOM_LEFT", maxZoomPixelRatio: SLIDE_ZOOM, zoomPerScroll: 1.4, imageLoaderLimit: 4,
+    });
+    this.dots = new DotLayer(this.viewer, canvas);
+  }
+
+  get model() { return this.models.find((m) => m.id === this.shown); }
+
+  /** Fill the pane's list with the marks (usable on a labelled image) and the task's models. */
+  setChoices(models, labelled, standIn) {
+    this.models = models;
+    fillSelect(this.select, [
+      { value: TRUTH, text: labelled ? "Pathologists' marks" : "Pathologists' marks (none here)", disabled: !labelled },
+      ...models.map((m) => ({ value: m.id, text: modelLabel(m), disabled: !m.available })),
+    ]);
+    this.shown = this.wanted === TRUTH && !labelled ? standIn : this.wanted;
+    this.select.value = this.shown;
+  }
+
+  /** Show a new image: forget the results and open it, unless it is already open. */
+  open(image) {
+    this.image = image;
+    this.region = null;
+    this.clear();
+    if (this.opened === image.id) return;
+    this.opened = image.id;
+    this.viewer.viewport.maxZoomPixelRatio = Math.max(image.width, image.height) <= SMALL_PICTURE ? TILE_ZOOM : SLIDE_ZOOM;
+    this.viewer.open(`/dz/${encodeURIComponent(image.id)}.dzi`);
+  }
+
+  /** Forget the run's results and the pooled score; the marks of a ground-truth pane stay. */
+  clear() {
+    this.result = null;
+    this.pooled = null;
+    this.pending = false;
+    this.hidden = new Set();
+    this.setState("");
+    this.render();
+  }
+
+  /**
+   * Show what the pane's run is doing: text; how far it is (0 to 1, or null when unknown); busy shows
+   * the bar; failed marks the text as an error.
+   */
+  setState(text, fraction = null, busy = false, failed = false) {
+    this.stateText.textContent = text;
+    this.stateText.title = text;
+    this.stateText.classList.toggle("failed", failed);
+    this.track.hidden = !busy;
+    this.fill.classList.toggle("unknown", fraction === null);
+    this.fill.style.width = fraction === null ? "" : `${Math.round(100 * fraction)}%`;
+  }
+
+  /** Draw the marks and fill the card for what the pane holds. */
+  render() {
+    if (!this.image) return;
+    if (this.shown === TRUTH) this.renderTruth();
+    else if (this.result) this.renderResult();
+    else { this.dots.clear(); this.card.hidden = true; }
+  }
+
+  renderTruth() {
+    const marks = this.image.truth.filter((t) => inside(t, this.region));
+    const counts = {};
+    marks.forEach((t) => { counts[t.cls] = (counts[t.cls] || 0) + 1; });
+    const names = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+    const colors = Object.fromEntries(names.map((n, i) => [n, classColor("marked", n, null, i)]));
+    const visible = new Set(names.filter((n) => !this.hidden.has(n)));
+    this.dots.show([], colors, visible, this.image.mpp, { truth: marks, ringRadius: RING_RADIUS, truthColors: colors });
+    const area = this.region ? (this.region.w * this.region.h * this.image.mpp ** 2) / 1e6 : 0;
+    const table = this.countTable(counts, names, colors, area);
+    this.fillCard(number(marks.length), marks.length === 1 ? "cell marked by pathologists" : "cells marked by pathologists",
+      this.region ? `in the region, ${areaText(area)}` : "on the whole picture", [table, make("p", "note small", this.image.truth_note)]);
+  }
+
+  renderResult() {
+    const r = this.result, model = r.modelInfo;
+    const names = unique([...model.classes, ...Object.keys(r.counts), ...(r.rows || []).map((x) => x.name)]).filter((n) => n !== ANY_NUCLEUS);
+    const colors = Object.fromEntries(names.map((n, i) => [n, classColor("found", n, model.colors, i)]));
+    if (r.rows) this.renderScored(r, model, names, colors);
+    else this.renderCounted(r, model, names, colors);
+  }
+
+  /** A run on a labelled picture: dots and rings, how many marked cells were found, and the score table. */
+  renderScored(r, model, names, colors) {
+    const options = this.hooks.options();
+    const marked = unique(r.truth.map((t) => t.cls));
+    const truthColors = Object.fromEntries(marked.map((n, i) => [n, classColor("marked", n, null, i)]));
+    this.dots.show(r.cells, colors, new Set([...names, ...marked]), this.image.mpp, {
+      truth: options.marks ? r.truth : [], ringRadius: r.pairing.radius, onlyMistakes: options.onlyMistakes, truthColors,
+    });
+    const any = r.rows.find((row) => row.name === ANY_NUCLEUS);
+    const extra = any.found - any.tp;
+    const scores = scoreRows(r.rows, model.target_classes, colors);
+    const table = make("table", "scores");
+    const head = make("tr");
+    ["Class", "Marked", "Found", "Precision", "Recall", "F1"].forEach((t, i) => head.append(make("th", i ? "num" : "", t)));
+    table.append(make("thead"), make("tbody"));
+    table.tHead.append(head);
+    table.tBodies[0].append(...scores.rows);
+    const missed = r.truth.filter((t) => !t.matched).length, wrong = r.cells.filter((c) => !c.matched).length;
+    const rule = `A dot pairs with a ring within ${(r.pairing.radius * this.image.mpp).toFixed(0)} µm`
+      + (r.pairing.by_class ? ", when both are the same class." : ", whatever its class.");
+    this.fillCard(any.true ? `${number(any.tp)} of ${number(any.true)}` : "0", any.true ? "marked cells found" : "cells marked here",
+      extra === 1 ? "1 found that no pathologist marked" : `${number(extra)} found that no pathologist marked`, [
+        table,
+        make("p", "muted small", scores.few ? `Grey scores rest on fewer than ${FEW_CELLS} marked cells.` : ""),
+        make("p", "muted small", `${rule} ${number(missed)} rings and ${number(wrong)} dots have no partner.`),
+        make("p", "note small", r.truth_note + trainedOnConic(model, "this picture")),
+        this.pooledPart(model),
+      ]);
+  }
+
+  /** A run on an unlabelled image: the count of the model's target classes, and the count table. */
+  renderCounted(r, model, names, colors) {
+    const visible = new Set(names.filter((n) => !this.hidden.has(n)));
+    this.dots.show(r.cells, colors, visible, this.image.mpp);
+    const targets = model.target_classes;
+    const total = targets.reduce((sum, c) => sum + (r.counts[c] || 0), 0);
+    const table = this.countTable(r.counts, targets, colors, r.area_mm2);
+    this.fillCard(number(total), headlineNoun(targets, total),
+      `in ${areaText(r.area_mm2)}, ${number(Math.round(total / r.area_mm2))} per mm²`,
+      [table, make("p", "muted small", `${number(r.cells.length)} nuclei in all.`), this.pooledPart(model)]);
+  }
+
+  /** The count table, whose boxes show and hide each class on the image. */
+  countTable(counts, targets, colors, area) {
+    const table = make("table");
+    const head = make("tr");
+    [["toggle", ""], ["", "Class"], ["num", "Cells"], ["num", "per mm²"]].forEach(([c, t]) => head.append(make("th", c, t)));
+    table.append(make("thead"), make("tbody"));
+    table.tHead.append(head);
+    table.tBodies[0].append(...countRows(counts, targets, colors, area, this.hidden, (name, shown) => {
+      this.hidden = new Set(shown ? [...this.hidden].filter((n) => n !== name) : [...this.hidden, name]);
+      this.render();
+    }));
+    return table;
+  }
+
+  /** The whole development split's pooled score, or the button that computes it (CoNIC models only). */
+  pooledPart(model) {
+    const tiles = this.hooks.splitTiles();
+    if (!tiles || model.task !== "inflammation") return make("span");
+    if (this.pooled) {
+      const head = pooledHeadline(this.pooled, model);
+      return make("p", "pooled small", `Whole development split, ${number(this.pooled.tiles)} tiles: `
+        + `${head.value === null ? "–" : head.value.toFixed(3)} ${head.label}. This is the score to quote.`);
+    }
+    const button = make("button", "pooled-button", `Score all ${number(tiles)} development tiles`);
+    button.type = "button";
+    if (model.slow) button.title = `${model.name} takes about a second per tile.`;
+    button.addEventListener("click", () => this.hooks.onPooled(this));
+    return button;
+  }
+
+  /** Fill the card: a headline (number and label), one line under it, and the details shown when open. */
+  fillCard(big, label, line, details) {
+    const top = make("button", "card-top");
+    top.type = "button";
+    top.setAttribute("aria-expanded", String(this.expanded));
+    top.title = this.expanded ? "Hide the details" : "Show the details per class";
+    top.append(make("span", "big num", big), make("span", "card-label", label), make("span", "card-line", line));
+    top.addEventListener("click", () => { this.expanded = !this.expanded; this.render(); });
+    const body = make("div", "card-body");
+    body.hidden = !this.expanded;
+    body.append(...details);
+    this.card.replaceChildren(top, body);
+    this.card.hidden = false;
+  }
+}

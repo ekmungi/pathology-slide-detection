@@ -2,7 +2,8 @@
 
 A run may belong to a group: the runs of one region selection, one per pane. Runs of the same
 group queue behind each other; a run of a new group, a run without a group, or a cancel stops
-every older run, waiting or running. The run in progress reports its stage and how many units of
+every older run, waiting or running. A background run (the start-up warm-up) joins the queue
+without stopping anything and is never stopped. The run in progress reports its stage and how many units of
 how many are done, and the status lists the runs still waiting, so the page can show that the
 card runs one model at a time.
 """
@@ -26,12 +27,15 @@ class Ticket:
     It also carries stage() and progress(), which the run calls to report what it is doing.
     """
 
-    def __init__(self, manager: RunManager, number: int, generation: int, label: str) -> None:
+    def __init__(self, manager: RunManager, number: int, generation: int | None, label: str) -> None:
         self._manager, self.number, self.generation, self.label = manager, number, generation, label
 
     def __call__(self) -> bool:
-        """True once a newer group, a run without a group, or a cancel has been asked for."""
-        return self._manager._generation != self.generation
+        """True once a newer group, a run without a group, or a cancel has been asked for.
+
+        Always False for a background run, whose generation is None.
+        """
+        return self.generation is not None and self._manager._generation != self.generation
 
     def stage(self, name: str, detail: str = "") -> None:
         """Report a new stage, such as "loading", "reading" or "finding"; resets the progress."""
@@ -53,18 +57,22 @@ class RunManager:
         self._queue: list[Ticket] = []  # the running ticket first, then the waiting ones in order
         self._status: dict = {"run": 0, "stage": "idle", "detail": "", "done": 0, "total": 0, "model": ""}
 
-    def run(self, work: Callable[[Ticket], T], stage: str = "waiting", group: str | None = None, label: str = "") -> T:
+    def run(
+        self, work: Callable[[Ticket], T], stage: str = "waiting", group: str | None = None, label: str = "",
+        background: bool = False,
+    ) -> T:
         """Run work(ticket) once every earlier run has finished. Raises Cancelled if it is superseded.
 
         group joins the runs of one region selection; label (the model id) names the run in the
         status. Calling the ticket returns True once the run should stop; work should check it
-        between batches and raise Cancelled.
+        between batches and raise Cancelled. background queues the run without stopping any other,
+        and nothing stops it.
         """
         with self._cond:
-            if group is None or group != self._group:
+            if not background and (group is None or group != self._group):
                 self._generation += 1  # every older run, waiting or running, now stops
                 self._group = group
-            ticket = Ticket(self, next(self._numbers), self._generation, label)
+            ticket = Ticket(self, next(self._numbers), None if background else self._generation, label)
             self._queue.append(ticket)
             self._cond.notify_all()
         ticket.stage(stage)

@@ -148,3 +148,38 @@ def test_a_new_group_stops_the_older_groups_runs_waiting_or_running():
     for t in [*old, new]:
         t.join(3)
     assert outcomes == {"a": "cancelled", "b": "cancelled", "c": "done"}
+
+
+def test_a_background_run_neither_stops_nor_is_stopped_by_a_selections_runs():
+    import threading
+    import time
+
+    from slideviewer.runs import RunManager
+    from slideviewer.tiling import Cancelled
+
+    runs, outcomes, release = RunManager(), {}, threading.Event()
+
+    def record(name, work, **options):
+        try:
+            runs.run(work, label=name, **options)
+            outcomes[name] = "done"
+        except Cancelled:
+            outcomes[name] = "cancelled"
+
+    def warm(ticket):  # a start-up warm-up, which loads a model and never checks the ticket
+        release.wait(2)
+
+    first = threading.Thread(target=record, args=("warm-1", warm), kwargs={"background": True})
+    first.start()
+    time.sleep(0.05)
+    pane = threading.Thread(target=record, args=("pane", lambda ticket: None), kwargs={"group": "g1"})
+    pane.start()
+    time.sleep(0.05)
+    second = threading.Thread(target=record, args=("warm-2", lambda ticket: None), kwargs={"background": True})
+    second.start()  # the next model's warm-up, asked for while the pane's run waits
+    time.sleep(0.05)
+    assert runs.status()["waiting"] == ["pane", "warm-2"]
+    release.set()
+    for t in (first, pane, second):
+        t.join(3)
+    assert outcomes == {"warm-1": "done", "pane": "done", "warm-2": "done"}
