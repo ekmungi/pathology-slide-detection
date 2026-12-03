@@ -32,6 +32,10 @@ tile by tile and runs the model; the browser shows the slide with OpenSeadragon.
    press **Run**. Each cell is marked by a dot coloured by class, and the panel shows the count per
    class and per mm². Pressing **Run** again cancels the run in progress.
 
+   The server has no accounts, so it listens on this computer only and answers only requests
+   addressed to `127.0.0.1` or `localhost`. A web page that points its own domain name at this
+   computer is refused.
+
 The `data/` and `models/` folders are ignored by git, so no image or weights file is committed.
 
 ## Models

@@ -20,7 +20,8 @@ def client(tmp_path):
             rr, cc = disk((y, x), 5, shape=pixels.shape[:2])
             pixels[rr, cc] = (70, 40, 140)
     Image.fromarray(pixels).save(data / "tissue.png")
-    return TestClient(create_app(data, models, device="cpu"))
+    # The address a browser on this computer uses; the server refuses any other Host header.
+    return TestClient(create_app(data, models, device="cpu"), base_url="http://127.0.0.1:8000")
 
 
 def image_id(client):
@@ -32,6 +33,18 @@ def test_image_list_and_info(client):
     assert [i["name"] for i in images] == ["tissue.png"]
     info = client.get(f"/api/images/{images[0]['id']}").json()
     assert info["width"] == 600 and info["mpp"] == 0.5
+
+
+def test_requests_naming_another_host_are_refused(client):
+    # A web page that points its own domain name at 127.0.0.1 (DNS rebinding) still sends its
+    # own name in the Host header, so the server must refuse it before reading any slide.
+    assert client.get("/api/images", headers={"Host": "evil.example"}).status_code == 400
+    assert client.get("/dz/nope.dzi", headers={"Host": "evil.example:8000"}).status_code == 400
+
+
+def test_requests_naming_this_computer_are_served(client):
+    for host in ("127.0.0.1:8766", "localhost:8000", "localhost"):
+        assert client.get("/api/images", headers={"Host": host}).status_code == 200
 
 
 def test_unknown_image_is_404(client):

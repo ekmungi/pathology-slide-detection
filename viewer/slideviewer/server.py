@@ -1,7 +1,9 @@
 """The local web server: images and tiles for the viewer, the model list, and detection runs.
 
 It is meant to run on the user's own laptop and listens on 127.0.0.1 only, so it has no
-accounts. Images are addressed by an id from the listing, never by a path.
+accounts. It refuses any request whose Host header names another computer, which stops a web
+page from reaching it through DNS rebinding. Images are addressed by an id from the listing,
+never by a path.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from slideviewer.adapters import ModelSpec, list_models, load_detector
 from slideviewer.detection import RegionTooLarge, detect_region
@@ -28,6 +31,10 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 # Loaded models kept in memory; two fit comfortably in the 11 GB of an RTX 2080 Ti.
 LOADED_MODELS = 2
+
+# The only names a browser on this computer uses for the server. A web page that points its own
+# domain name at 127.0.0.1 (DNS rebinding) still sends that domain as the Host, so it is refused.
+ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 
 
 class DetectRequest(BaseModel):
@@ -86,6 +93,7 @@ class Library:
 def create_app(data_dir: Path, models_dir: Path, device: str) -> FastAPI:
     """Build the app for a data folder (images) and a models folder (model folders)."""
     app = FastAPI(title="Slide viewer")
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
     library = Library(data_dir, models_dir, device)
     runs = RunManager()
 
