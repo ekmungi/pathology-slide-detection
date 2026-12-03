@@ -56,7 +56,7 @@ main { display: flex; height: calc(100% - 55px); }
 .selection { border: 2px dashed #ffe066; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); pointer-events: none; }
 
 /* Results panel. */
-aside { width: 352px; padding: 18px 18px 14px; background: var(--panel); border-left: 1px solid var(--line);
+aside { width: 352px; flex-shrink: 0; padding: 18px 18px 14px; background: var(--panel); border-left: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
 .progress { display: flex; flex-direction: column; gap: 8px; }
 .progress-line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; color: var(--focus); }
@@ -86,6 +86,26 @@ tr.off td.label, tr.off td.num { opacity: 0.45; }
   border: 1.5px solid rgba(0, 0, 0, 0.85); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18); vertical-align: -1px; }
 input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
 .about { color: var(--muted); border-top: 1px solid var(--line); padding-top: 12px; }
+
+/* Labelled tiles: tile buttons in the toolbar, and a wider panel for the six-column score table. */
+.group button:not(:first-child):not(:last-child) { border-radius: 0; margin-left: -1px; }
+.tile-pos { color: var(--muted); white-space: nowrap; }
+body.truth-mode aside { width: 452px; }
+.truth { display: flex; flex-direction: column; gap: 12px; }
+.truth p { margin: 0; }
+.legend { display: flex; gap: 18px; color: var(--muted); }
+.glyph { display: inline-block; border-radius: 50%; margin-right: 8px; vertical-align: -2px; }
+.glyph.ring { width: 14px; height: 14px; border: 2px solid var(--text); }
+.glyph.dot { width: 9px; height: 9px; margin: 0 10px 0 3px; vertical-align: 0; background: var(--text); }
+.checks { display: flex; flex-direction: column; gap: 7px; }
+.checks label { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+table.scores th, table.scores td { padding-left: 3px; padding-right: 3px; }
+table.scores td.label { white-space: nowrap; }
+td.few { color: var(--muted); opacity: 0.6; }
+tr.sum td { font-weight: 600; border-top: 1px solid #4a5060; }
+.note { color: var(--muted); border-left: 2px solid var(--accent); padding: 2px 0 2px 10px; }
+.section-title { margin: 0; font: 600 15px/1.3 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
+.pooled { border-top: 1px solid var(--line); padding-top: 16px; }
 footer { margin-top: auto; }
 
 @media (max-width: 1100px) {

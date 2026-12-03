@@ -27,7 +27,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from slideviewer.adapters import ModelSpec, list_models, load_detector
 from slideviewer.detection import detect_region
 from slideviewer.images import ImageSource, list_images
-from slideviewer.labelled import SHOWN_SPLITS, SPLIT_NOTES, TILE_BATCH, LabelledTiles, detect_tiles, match_flags, score
+from slideviewer.labelled import (
+    SHOWN_SPLITS, SPLIT_NOTES, TILE_BATCH, LabelledTiles, detect_tiles, match_flags, pairing, score,
+)
 from slideviewer.runs import RunManager
 from slideviewer.tiling import Cancelled
 
@@ -288,6 +290,7 @@ def create_app(
                       for (y, x, c), ok in zip(truth, truth_ok)],
             "cells": [{**c, "x": float(c["x"]) + 0.5, "y": float(c["y"]) + 0.5, "score": round(float(c["score"]), 3),
                        "matched": ok} for c, ok in zip(cells, cells_ok)],
+            "pairing": pairing(spec.classes),
             **score([truth], [cells], spec.classes, spec.target_classes),
         }
 

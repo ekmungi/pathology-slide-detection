@@ -62,6 +62,13 @@ def test_match_flags_pair_within_six_pixels_and_by_class(tiles):
     assert truth_ok == [True, False] and cells_ok == [True, False]  # right place, wrong class: no match
 
 
+def test_one_inflammatory_class_pairs_with_each_of_the_four_types(tiles):
+    truth = tiles.truth("crag_1-0000")  # a lymphocyte at (50, 50) and a plasma cell at (100, 100)
+    cells = [{"x": 52.0, "y": 50.0, "cls": "inflammatory"}, {"x": 100.0, "y": 100.0, "cls": "connective"}]
+    truth_ok, cells_ok = match_flags(truth, cells, ("inflammatory", "connective"))
+    assert truth_ok == [True, False] and cells_ok == [True, False]
+
+
 def test_tile_endpoints_score_a_tile_and_refuse_the_test_split(tiles, tmp_path):
     models = tmp_path / "models"
     (models / "finder").mkdir(parents=True)
@@ -74,6 +81,7 @@ def test_tile_endpoints_score_a_tile_and_refuse_the_test_split(tiles, tmp_path):
     assert client.get("/api/images/tile:crag_1-0000").json()["width"] == 256
     result = client.post("/api/score", json={"image": "tile:crag_1-0000", "model": "finder"}).json()
     assert result["split"] == "dev" and len(result["truth"]) == 2
+    assert result["pairing"] == {"radius": 6.0, "by_class": False}  # "nucleus" is not a release class
     assert [r["name"] for r in result["rows"]] == [ANY]  # one class, so only finding nuclei is scored
     pooled = client.post("/api/score-split", json={"split": "dev", "model": "finder"}).json()
     assert pooled["tiles"] == 1 and pooled["rows"][0]["true"] == 2

@@ -153,23 +153,32 @@ def score(truth_list: list[np.ndarray], cells_list: list[list[dict]], model_clas
     return {"rows": rows, "mean_f1_target": _num(mean_target)}
 
 
+def pairing(model_classes) -> dict:
+    """How the page draws the pairing: the radius in tile pixels, and whether the class must agree."""
+    conic, scoring = training_modules()
+    return {"radius": float(scoring.RADIUS), "by_class": any(c in model_classes for c in conic.CLASSES)}
+
+
 def match_flags(truth: np.ndarray, cells: list[dict], model_classes) -> tuple[list[bool], list[bool]]:
     """Which marked centres and which detections found a partner, with the training code's pairing.
 
     Pairs within each class when the model shares the release's classes; otherwise ignores class.
+    A model's single inflammatory class pairs with any of the four inflammatory types.
     """
     conic, scoring = training_modules()
     release = tuple(conic.CLASSES)
-    pred = _rows(cells, release)
-    by_class = any(c in model_classes for c in release)
-    if not by_class:
+    pred, truth = _rows(cells, release + ("inflammatory",)), truth.copy()
+    if "inflammatory" in model_classes:
+        group = [release.index(c) for c in INFLAMMATORY_GROUP]
+        truth[np.isin(truth[:, 2], group), 2] = len(release)  # the index _rows gave "inflammatory"
+    if not pairing(model_classes)["by_class"]:
         truth, pred = _all_one(truth), _all_one(pred)
     truth_ok, pred_ok = [False] * len(truth), [False] * len(pred)
     for c in np.unique(np.concatenate([truth[:, 2], pred[:, 2]])):
         t_idx, p_idx = np.flatnonzero(truth[:, 2] == c), np.flatnonzero(pred[:, 2] == c)
         if len(t_idx) and len(p_idx):
-            pairing, _, _ = scoring.pair_coordinates(truth[t_idx, :2], pred[p_idx, :2], scoring.RADIUS)
-            for a, b in pairing:
+            pairs, _, _ = scoring.pair_coordinates(truth[t_idx, :2], pred[p_idx, :2], scoring.RADIUS)
+            for a, b in pairs:
                 truth_ok[t_idx[a]], pred_ok[p_idx[b]] = True, True
     return truth_ok, pred_ok
 

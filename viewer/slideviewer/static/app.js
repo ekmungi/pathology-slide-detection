@@ -36,15 +36,22 @@ async function api(path, body) {
 function setStatus(text) { $("status").textContent = text; }
 function setError(text) { $("error").textContent = text || ""; }
 
-/** Fill a <select> with options {value, text, disabled}. */
+/** Fill a <select> with options {value, text, disabled}, or groups {group, options}. */
 function fillSelect(select, options) {
-  select.replaceChildren(...options.map((o) => {
+  const make = (o) => {
+    if (o.options) {
+      const group = document.createElement("optgroup");
+      group.label = o.group;
+      group.append(...o.options.map(make));
+      return group;
+    }
     const option = document.createElement("option");
     option.value = o.value;
     option.textContent = o.text;
     option.disabled = !!o.disabled;
     return option;
-  }));
+  };
+  select.replaceChildren(...options.map(make));
 }
 
 function modelLabel(m) {
@@ -53,21 +60,27 @@ function modelLabel(m) {
 }
 
 async function loadLists() {
-  const [images, models, status] = await Promise.all([api("/api/images"), api("/api/models"), api("/api/progress")]);
+  const [images, models, status, tiles] = await Promise.all([
+    api("/api/images"), api("/api/models"), api("/api/progress"), truthOptions().catch(() => []),
+  ]);
   state.models = Object.fromEntries(models.map((m) => [m.id, m]));
-  fillSelect($("image"), images.map((i) => ({ value: i.id, text: i.name })));
+  const slides = images.map((i) => ({ value: i.id, text: i.name }));
+  fillSelect($("image"), tiles.length
+    ? [{ group: "Slides", options: slides }, { group: "Labelled tiles, with the pathologists' marks", options: tiles }]
+    : slides);
   fillSelect($("model"), models.map((m) => ({ value: m.id, text: modelLabel(m), disabled: !m.available })));
   const remembered = state.models[localStorage.getItem(REMEMBER.model)];
   const firstReady = models.find((m) => m.available && !m.slow && m.id !== "classic") || models.find((m) => m.available);
   const model = remembered && remembered.available ? remembered : firstReady;
   if (model) $("model").value = model.id;
   showAbout();
-  if (!images.length) {
+  const sources = [...slides, ...tiles].map((o) => o.value);
+  if (!sources.length) {
     setStatus("No slides found. Put slides or pictures in the viewer's data folder, then reload this page.");
     return;
   }
-  const lastImage = localStorage.getItem(REMEMBER.image);
-  await openImage(images.some((i) => i.id === lastImage) ? lastImage : images[0].id);
+  const last = localStorage.getItem(REMEMBER.image);
+  await chooseSource(sources.includes(last) ? last : sources[0]);
   // The server prepares the first models at start-up; show that until it is done.
   if (status.stage !== "idle" && !state.running) progress.start(() => setStatus(readyText()));
 }
@@ -123,12 +136,12 @@ function updateHint() {
   const hint = $("hint");
   if (state.drawing) hint.textContent = "Drag on the slide to draw the region. Press Esc to stop drawing.";
   else hint.textContent = "Draw a region on the slide, or press Count cells to count what is on screen.";
-  hint.hidden = !state.drawing && (!!state.selection || !!state.result || state.running);
+  hint.hidden = inTruthMode() || (!state.drawing && (!!state.selection || !!state.result || state.running));
 }
 
 let dragStart = null;
 viewer.addHandler("canvas-press", (e) => {
-  if (!(state.drawing || e.originalEvent.shiftKey)) return;
+  if (inTruthMode() || !(state.drawing || e.originalEvent.shiftKey)) return; // a tile is scored whole
   dragStart = viewer.viewport.viewerElementToImageCoordinates(e.position);
 });
 viewer.addHandler("canvas-drag", (e) => {
@@ -166,16 +179,34 @@ function clampToImage(r) {
 
 // ---- Running, cancelling and showing results ----------------------------------------------
 
+const BUSY_DELAY_MS = 250; // a run that ends sooner shows no progress bar, so a fast tile never flickers
+
+/** The main button's label when nothing runs: count a region, or score every tile of the split. */
+function idleLabel() {
+  return inTruthMode() ? `Score all ${number(truth.names.length)} tiles` : "Count cells";
+}
+
 function setRunning(on) {
+  const began = performance.now();
   state.running = on;
-  $("run").textContent = on ? "Cancel" : "Count cells";
-  $("run").classList.toggle("cancel", on);
-  if (on) progress.start(); else progress.stop();
+  clearTimeout(state.busyTimer);
+  const showBusy = () => {
+    $("run").textContent = "Cancel";
+    $("run").classList.add("cancel");
+    progress.start(undefined, began);
+  };
+  if (on) state.busyTimer = setTimeout(showBusy, BUSY_DELAY_MS);
+  else {
+    $("run").textContent = idleLabel();
+    $("run").classList.remove("cancel");
+    progress.stop();
+  }
   updateHint();
 }
 
 async function run() {
   if (state.running) { cancelRun(); return; }
+  if (inTruthMode()) { scoreSplit(); return; }
   if (!state.image) return;
   const seq = ++state.runSeq; // a newer run makes this one stale; the server cancels it too
   const region = state.selection || visibleRegion();
@@ -303,7 +334,7 @@ function tableRow(name, look, count, area, targetTotal) {
 
 // ---- Wiring ---------------------------------------------------------------------------------
 
-$("image").addEventListener("change", (e) => openImage(e.target.value).catch((err) => setError(err.message)));
+$("image").addEventListener("change", (e) => chooseSource(e.target.value).catch((err) => setError(err.message)));
 $("model").addEventListener("change", () => {
   const model = state.models[$("model").value];
   localStorage.setItem(REMEMBER.model, model.id);
@@ -311,6 +342,7 @@ $("model").addEventListener("change", () => {
   forgetRun();
   clearResults();
   setError("");
+  if (inTruthMode()) { truthModelChanged(model); return; }
   setStatus(model.slow ? `${model.name} takes about a minute per mm². Draw a small region first.` : readyText());
   if (state.selection) drawSelection(state.selection);
 });
@@ -322,4 +354,5 @@ document.addEventListener("keydown", (e) => {
   if (state.drawing) setDrawing(false); else if (state.running) cancelRun();
 });
 
+wireTruth();
 loadLists().catch((error) => setError(error.message));

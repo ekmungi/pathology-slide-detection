@@ -16,9 +16,15 @@
     <div class="controls">
       <label class="field"><span>Slide</span><select id="image"></select></label>
       <label class="field"><span>Model</span><select id="model"></select></label>
-      <div class="group" role="group" aria-label="Region to count">
+      <div id="region-group" class="group" role="group" aria-label="Region to count">
         <button id="select" type="button" title="Drag on the slide to draw a region (or hold Shift and drag at any time)">Draw region</button>
         <button id="visible" type="button" title="Clear the drawn region and count what is on screen">Use visible area</button>
+      </div>
+      <span id="tile-pos" class="tile-pos num" hidden></span>
+      <div id="tile-nav" class="group" role="group" aria-label="Labelled tile" hidden>
+        <button id="tile-prev" type="button" title="Open the previous tile">Previous</button>
+        <button id="tile-random" type="button" title="Open a tile at random">Random</button>
+        <button id="tile-next" type="button" title="Open the next tile">Next</button>
       </div>
       <button id="run" class="primary" type="button">Count cells</button>
     </div>
@@ -47,6 +53,42 @@
         </table>
         <p id="run-info" class="muted small"></p>
       </section>
+      <section id="tile-result" class="truth" hidden>
+        <p id="tile-title" class="muted small"></p>
+        <div class="headline">
+          <span id="tile-found" class="total num"></span>
+          <span id="tile-found-label" class="total-label"></span>
+        </div>
+        <p id="tile-extra" class="muted"></p>
+        <div class="legend small">
+          <span><i class="glyph ring" aria-hidden="true"></i>Marked by a pathologist</span>
+          <span><i class="glyph dot" aria-hidden="true"></i>Found by the model</span>
+        </div>
+        <p id="pairing-rule" class="muted small"></p>
+        <div class="checks">
+          <label><input id="show-marks" type="checkbox" checked> Show the pathologists' marks</label>
+          <label><input id="only-mistakes" type="checkbox"> Show only mistakes <span id="mistakes-count" class="muted small"></span></label>
+        </div>
+        <table id="tile-table" class="scores">
+          <thead><tr><th>Class</th><th class="num">Marked</th><th class="num">Found</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p id="tile-few" class="muted small"></p>
+        <p id="tile-note" class="note small"></p>
+      </section>
+      <section id="split-result" class="truth pooled" hidden>
+        <h2 id="split-title" class="section-title"></h2>
+        <div class="headline">
+          <span id="split-value" class="total num"></span>
+          <span id="split-label" class="total-label"></span>
+        </div>
+        <p id="split-info" class="muted small"></p>
+        <table id="split-table" class="scores">
+          <thead><tr><th>Class</th><th class="num">Marked</th><th class="num">Found</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p id="split-note" class="note small"></p>
+      </section>
       <section id="about" class="about small"></section>
       <footer class="small muted">Research prototype for demonstration. Not validated for diagnostic or regulated use.</footer>
     </aside>
@@ -55,6 +97,7 @@
   <script src="/static/classes.js"></script>
   <script src="/static/dots.js"></script>
   <script src="/static/progress.js"></script>
+  <script src="/static/truth.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
