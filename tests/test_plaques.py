@@ -9,7 +9,7 @@ torch = pytest.importorskip("torch")
 
 import models  # noqa: E402
 import train as root_train  # noqa: E402
-from plaques import detector, evaluate, export, metrics, patches, report, splits, vacv  # noqa: E402
+from plaques import detector, evaluate, export, export_cases, metrics, patches, report, splits, vacv  # noqa: E402
 from plaques import train as plaque_train  # noqa: E402
 
 
@@ -138,6 +138,32 @@ def test_unsafe_zip_members_are_refused(tmp_path):
         vacv.safe_extract(archive, tmp_path / "out")
 
 
+def fake_holdout_zip(path):
+    """Writes a tiny zip with the three subfolders of one holdout and returns its MD5."""
+    with zipfile.ZipFile(path, "w") as z:
+        for sub in vacv.SUBFOLDERS:
+            z.writestr(f"{sub}/a.txt", sub)
+    return vacv.md5sum(path)
+
+
+def test_a_zip_already_in_the_folder_is_kept_and_a_downloaded_one_is_deleted(tmp_path, monkeypatch):
+    root = tmp_path / vacv.NAME
+    root.mkdir()
+    kept = fake_holdout_zip(root / "kept.zip")
+    fresh = fake_holdout_zip(tmp_path / "fresh.zip")
+    monkeypatch.setattr(vacv, "ZIPS", {"train": ("kept.zip", kept), "test": ("fresh.zip", fresh)})
+    fetched = []
+
+    def download(url, target):
+        """Stands in for the download: copies the prepared zip into place."""
+        fetched.append(url)
+        target.write_bytes((tmp_path / "fresh.zip").read_bytes())
+
+    assert vacv.ensure_data(tmp_path, download=download) == root
+    assert (root / "kept.zip").is_file() and not (root / "fresh.zip").exists()
+    assert len(fetched) == 1 and all((root / s / sub).is_dir() for s in ("train", "test") for sub in vacv.SUBFOLDERS)
+
+
 def test_crops_are_repeatable_and_carry_centre_disks():
     item = vacv.prepare(*synthetic_photo(), 0.5)
     data = patches.PlaquePatches([item], crops_per_photo=2, size=64, augment=True, seed=3)
@@ -224,3 +250,17 @@ def test_report_reads_the_test_photos_once_through_the_viewer_adapter(tmp_path, 
         report.main(["--model", str(folder), "--device", "cpu"])
     assert report.main(["--model", str(folder), "--device", "cpu", "--again"]) == 0
     assert len(list((tmp_path / "run").glob("test_report*.json"))) == 2
+
+
+def test_viewer_cases_carry_the_photo_its_true_plaques_and_whether_the_model_saw_it(tmp_path):
+    image, plaques, _ = synthetic_photo()
+    stems = export_cases.export_cases([("test", "IMG_1.tif", image, plaques)], tmp_path, "plaques-exp-001-run-001", "test")
+    assert stems == ["IMG_1"]
+    from PIL import Image
+    assert np.array_equal(np.asarray(Image.open(tmp_path / "IMG_1.png")), image)
+    truth = json.loads((tmp_path / "IMG_1.truth.json").read_text())
+    assert len(truth["cells"]) == 4 and {c["cls"] for c in truth["cells"]} == {"plaque"}
+    case = json.loads((tmp_path / "IMG_1.case.json").read_text())
+    assert case["split"] == "test" and case["seen"] == {"plaques-exp-001-run-001": "not seen"}
+    assert json.loads((tmp_path / "protocol.json").read_text())["line_up"] == ["truth", "plaques-exp-001-run-001"]
+    assert export_cases.case_record("train", "m", "train")["seen"] == {"m": "seen"}

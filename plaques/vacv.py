@@ -52,7 +52,11 @@ def safe_extract(archive, target):
 
 
 def ensure_data(work_dir=None, download=urllib.request.urlretrieve):
-    """Returns the folder holding train/, validation/ and test/, downloading and unpacking any holdout that is missing."""
+    """Returns the folder holding train/, validation/ and test/, downloading and unpacking any holdout that is missing.
+
+    A zip downloaded here is deleted once unpacked, because the unpacked copy is what a run reads. A zip that was
+    already in the folder is kept: it may be a kept copy of the dataset, such as the one in the Drive-synced folder.
+    """
     root = Path(work_dir or paths.work_data_dir()) / NAME
     for split, (file, md5) in ZIPS.items():
         folder = root / split
@@ -60,13 +64,15 @@ def ensure_data(work_dir=None, download=urllib.request.urlretrieve):
             continue
         folder.mkdir(parents=True, exist_ok=True)
         archive = root / file
-        if not archive.is_file() or md5sum(archive) != md5:
+        downloaded = not archive.is_file() or md5sum(archive) != md5
+        if downloaded:
             download(RECORD_URL.format(file=file), archive)
         if md5sum(archive) != md5:
             raise ValueError(f"{file} does not match the RODARE checksum {md5}; delete it and run again")
         safe_extract(archive, folder)
         (folder / READY_MARKER).write_text(md5 + "\n")
-        archive.unlink()  # the unpacked copy is what the run reads; the zip only doubles the disk use
+        if downloaded:
+            archive.unlink()
     return root
 
 
