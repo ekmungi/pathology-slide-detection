@@ -83,6 +83,12 @@ def test_unknown_units_are_reported_not_fatal(tmp_path):
     assert not spec.available and "units" in spec.error
 
 
+def test_a_task_name_that_is_not_a_plain_folder_name_is_refused(tmp_path):
+    """The task names a folder under data/, so it may not climb out of it."""
+    spec = plaque_folder(tmp_path, task="../../outside")
+    assert not spec.available and "task" in spec.error
+
+
 def test_broken_model_folder_is_reported_not_fatal(tmp_path):
     folder = tmp_path / "broken"
     folder.mkdir()

@@ -14,6 +14,7 @@ import importlib.util
 import inspect
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -39,6 +40,7 @@ CARDS_DIR = Path(__file__).resolve().parent.parent / "model_cards"
 # The task a model serves, such as "inflammation" or "viral-plaques". A model.json written before
 # tasks existed has no task field, and every such model counts inflammatory cells.
 DEFAULT_TASK = "inflammation"
+TASK_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")  # a task is also a folder name under data/, so nothing else
 
 # What a model's coordinates measure. "micrometres": the picture has a resolution, so the page shows
 # a density per mm². "pixels": the task has no physical scale (a photographed well plate, say), so
@@ -110,6 +112,9 @@ def _spec(model_id: str, card: dict, folder: Path | None) -> ModelSpec:
             _inside(folder, file_name)
         if weights is not None:
             _inside(folder, weights)
+    task = str(card.get("task", DEFAULT_TASK))
+    if not TASK_NAME.fullmatch(task):
+        raise ValueError(f"task {task!r} must be lower-case letters, digits and hyphens, such as \"viral-plaques\"")
     units = str(card.get("units", UNITS[0]))
     if units not in UNITS:
         raise ValueError(f"units {units!r} must be one of {', '.join(UNITS)}")
@@ -133,7 +138,7 @@ def _spec(model_id: str, card: dict, folder: Path | None) -> ModelSpec:
         weights=weights, description=description, available=available,
         error="" if available else f"weights file {weights} not found in models/{model_id}/",
         colors=card.get("colors", {}), slow=bool(card.get("slow", False)),
-        task=str(card.get("task", DEFAULT_TASK)),
+        task=task,
         count_label=str(card.get("count_label", ""))[:COUNT_LABEL_MAX], units=units,
     )
 

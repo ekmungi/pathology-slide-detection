@@ -94,7 +94,9 @@ KongNet counts 5,501 and the untuned detector 3,865.
 
 Each `model.json` names its task (`"task": "inflammation"`), and a pane lists only the models of
 the active task, so the inflammation models never appear beside the viral-plaque ones. A model
-without a task belongs to `inflammation`. The default line-up of four panes is the pathologists'
+without a task belongs to `inflammation`, and so does an image at the top of `data/`, the layout
+from before tasks existed. A task name is also a folder name, so it may hold only lower-case
+letters, digits and hyphens. The default line-up of four panes is the pathologists'
 marks, our tuned detector, KongNet and HoVer-Net.
 
 Any other model plugs in without changing the viewer's code. Its folder holds the weights, a
@@ -116,11 +118,14 @@ RGB array at the model's µm per pixel, and `detect` returns one dictionary per 
 `slideviewer.tiling.detect_in_patches` cuts a large region into patches for a model that takes a
 fixed patch size.
 
-Two keys are optional. `"count_label"` is the word under the headline count, such as `"plaques"`;
-without it the viewer names the count from the target classes ("inflammatory cells", "nuclei").
-`"units": "pixels"` is for a task with no physical scale, such as a photographed well plate: the
-pane then shows counts only, with no area and no density per mm². The default is
-`"micrometres"`, and any other value marks the model folder as not usable.
+Besides `"task"`, two more keys are optional. `"count_label"` is the word under the headline
+count, such as `"plaques"`; without it the viewer names the count from the target classes
+("inflammatory cells", "nuclei"). `"units": "pixels"` is for a task with no physical scale, such
+as a photographed well plate: the pane then shows counts only, with no area and no density per
+mm², and the page says nothing about a missing resolution. The default is `"micrometres"`, and any
+other value marks the model folder as not usable. `"mpp"` is still required with pixel units: a
+picture without a resolution file counts as 0.5 µm per pixel, so a model that says `"mpp": 0.5`
+gets the picture at its own pixels.
 
 A `detector.py` is Python code, and the viewer runs it with your rights the first time the model
 is used. Add only model folders you trust. Weights files are safe on their own, because they are
