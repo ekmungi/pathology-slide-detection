@@ -17,9 +17,12 @@ tile by tile and runs the model; the browser shows the slide with OpenSeadragon.
    uv sync --extra gpu
    ```
 
-2. Put slides (`.svs`, `.ndpi`, `.tif` and the other OpenSlide formats) or ordinary pictures
-   (`.png`, `.jpg`) in the `data/` folder. A picture carries no resolution, so the viewer assumes
-   0.5 µm per pixel; a file `<picture>.json` holding `{"mpp": 0.25}` overrides it.
+2. Put each task's images in its own folder under `data/`, such as `data/inflammation/` (and later
+   `data/viral-plaques/`). Slides (`.svs`, `.ndpi`, `.tif` and the other OpenSlide formats) and
+   ordinary pictures (`.png`, `.jpg`) both work. A picture carries no resolution, so the viewer
+   assumes 0.5 µm per pixel; a file `<picture>.json` holding `{"mpp": 0.25}` overrides it. A file
+   `<picture>.truth.json` holding the cells pathologists marked makes the picture labelled (see
+   "Ground truth" below).
 3. Put each model in its own folder under `models/` (see below).
 4. Start it:
 
@@ -27,15 +30,27 @@ tile by tile and runs the model; the browser shows the slide with OpenSeadragon.
    uv run python -m slideviewer
    ```
 
-   A browser tab opens at `http://127.0.0.1:8000`. Choose an image and a model, press
-   **Draw region** and drag a rectangle (or hold Shift and drag), or press **Use visible area**,
-   then press **Count cells**. Each cell is marked by a dot coloured by class, and the panel shows
-   the count per class and per mm². While a run goes on, the panel shows what it is doing and the
-   button reads **Cancel** (Esc does the same).
+   A browser tab opens at `http://127.0.0.1:8000`. The panel on the right has one tab per task and
+   shows the task's images as thumbnails; one click opens an image. Every image of every task is
+   opened at start-up and kept in memory, so switching is immediate.
 
-   At start-up the server loads two fast models (ours and the first community model) and runs each
-   once on a blank region, so the first count takes seconds rather than half a minute; the panel
-   shows this preparation. The page remembers the last image and model.
+   **Panes** splits the view into one, two or four panes. Each pane has its own list of the task's
+   models; the panes pan and zoom together. Press **Draw region** and drag a rectangle on any pane
+   (or hold Shift and drag), or press **Use visible area**, then press **Count cells**: every pane
+   counts the same region with its own model. The graphics card runs one model at a time, so the
+   panes queue; each pane says whether its model is running or waiting, and fills in when its model
+   finishes. Each cell is a dot coloured by class, and the card at the bottom of the pane gives the
+   count of the model's target cells and their density; a click on the card opens the count per
+   class, whose boxes show and hide each class. While runs go on, the button reads **Cancel** (Esc
+   does the same).
+
+   **Class colours** at the foot of the panel has a colour picker per class for the models' dots
+   and one for the pathologists' rings. The choices are kept in this browser, as are the task, the
+   image and the number of panes.
+
+   At start-up the server loads our first model and every community model, and runs each once on a
+   blank region, so the first count takes seconds rather than half a minute; the panel shows this
+   preparation, and a count asked for meanwhile waits for it.
 
    Options: `--data` and `--models` name other folders, `--port` another port (default 8000),
    `--device` chooses `auto`, `cuda` or `cpu`, `--no-browser` opens no tab, `--no-warm` skips the
@@ -74,8 +89,10 @@ of the pathologists' count (epithelial cells from 65% to 98%), with the four-cla
 one 1 × 1 mm region of the colon demonstration slide, the tuned detector counts 5,045 nuclei where
 KongNet counts 5,501 and the untuned detector 3,865.
 
-At start-up the viewer warms our first model and the first community model, the pair a
-demonstration compares.
+Each `model.json` names its task (`"task": "inflammation"`), and a pane lists only the models of
+the active task, so the inflammation models never appear beside the viral-plaque ones. A model
+without a task belongs to `inflammation`. The default line-up of four panes is the pathologists'
+marks, our tuned detector, KongNet and HoVer-Net.
 
 Any other model plugs in without changing the viewer's code. Its folder holds the weights, a
 `detector.py` and a `model.json`:
@@ -100,20 +117,31 @@ A `detector.py` is Python code, and the viewer runs it with your rights the firs
 is used. Add only model folders you trust. Weights files are safe on their own, because they are
 loaded with `weights_only=True`, and `model.json` may name only files inside its own folder.
 
-## Ground truth on the labelled tiles
+## Ground truth on labelled pictures
 
-When the CoNIC release is on this computer (the training code's data folder, or the folder that
-`--conic` names), the Slide list also holds its development and training splits. A split opens at
-its first tile; **Previous**, **Random** and **Next** move between tiles. Each tile is scored with
-the chosen model as soon as it opens: the cells the pathologists marked are rings, drawn at the
-3 µm pairing distance, and the model's cells are dots in the same class colours. **Show only
-mistakes** leaves only the rings and dots without a partner.
+A labelled picture has a file `<picture>.truth.json` beside it: `{"note": "...", "cells": [{"x":
+..., "y": ..., "cls": "lymphocyte"}, ...]}`, with the centres in picture pixels and the classes of
+the CoNIC release. Its thumbnail is tagged **Marked**. `scripts/export_tiles.py` copies CoNIC
+development tiles into a task folder this way, choosing the tiles with the most inflammatory cells:
+
+```powershell
+uv run python scripts/export_tiles.py --count 24 --out data/inflammation
+```
+
+On a labelled picture the first pane can show **Pathologists' marks**: one ring per marked cell,
+drawn at the 3 µm pairing distance, and the count of marked cells per class. A model's pane runs
+the whole picture in one pass, as the training evaluation does, then keeps the cells inside the
+region. Its card gives how many marked cells the model found and how many it found that no
+pathologist marked; a click opens precision, recall and F1 per class. **Show the marks on the
+models' panes** adds the rings to every pane, and **Show only mistakes** leaves only the rings and
+dots without a partner. On an image without marks, a pane set to the marks shows a model instead.
 
 The scores come from the training code's own `conic.py` and `scoring.py`, so the pairing (one to
 one, within 6 pixels, by class when the model has the release's classes) and the numbers are those
 of the training report. A class with fewer than 10 marked cells keeps its counts but has its
-precision, recall and F1 greyed, because so few cells cannot support them. **Score all tiles**
-pools the whole split; its mean F1 over the four inflammatory types is the number to quote (our
+precision, recall and F1 greyed, because so few cells cannot support them. When the CoNIC release
+is on this computer (the training code's data folder, or the folder that `--conic` names), a
+model's card offers **Score all 772 development tiles**, which pools the whole split; its mean F1 over the four inflammatory types is the number to quote (our
 detector gives 0.596 on the development split, as the training report does, and 0.597 with
 the tuned thresholds). The development
 split chose the best training epoch, so its scores run slightly high, and the model learned from
