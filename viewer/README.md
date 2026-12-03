@@ -28,9 +28,18 @@ tile by tile and runs the model; the browser shows the slide with OpenSeadragon.
    ```
 
    A browser tab opens at `http://127.0.0.1:8000`. Choose an image and a model, press
-   **Select region** and drag a rectangle (or hold Shift and drag), or use the visible area, then
-   press **Run**. Each cell is marked by a dot coloured by class, and the panel shows the count per
-   class and per mm². Pressing **Run** again cancels the run in progress.
+   **Draw region** and drag a rectangle (or hold Shift and drag), or press **Use visible area**,
+   then press **Count cells**. Each cell is marked by a dot coloured by class, and the panel shows
+   the count per class and per mm². While a run goes on, the panel shows what it is doing and the
+   button reads **Cancel** (Esc does the same).
+
+   At start-up the server loads the first two fast models and runs each once on a blank region,
+   so the first count takes seconds rather than half a minute; the panel shows this preparation.
+   The page remembers the last image and model.
+
+   Options: `--data` and `--models` name other folders, `--port` another port (default 8000),
+   `--device` chooses `auto`, `cuda` or `cpu`, `--no-browser` opens no tab, `--no-warm` skips the
+   start-up preparation, and `--conic` names the folder of the labelled tiles (see below).
 
    The server has no accounts, so it listens on this computer only and answers only requests
    addressed to `127.0.0.1` or `localhost`. A web page that points its own domain name at this
@@ -79,12 +88,32 @@ A `detector.py` is Python code, and the viewer runs it with your rights the firs
 is used. Add only model folders you trust. Weights files are safe on their own, because they are
 loaded with `weights_only=True`, and `model.json` may name only files inside its own folder.
 
+## Ground truth on the labelled tiles
+
+When the CoNIC release is on this computer (the training code's data folder, or the folder that
+`--conic` names), the Slide list also holds its development and training splits. A split opens at
+its first tile; **Previous**, **Random** and **Next** move between tiles. Each tile is scored with
+the chosen model as soon as it opens: the cells the pathologists marked are rings, drawn at the
+3 µm pairing distance, and the model's cells are dots in the same class colours. **Show only
+mistakes** leaves only the rings and dots without a partner.
+
+The scores come from the training code's own `conic.py` and `scoring.py`, so the pairing (one to
+one, within 6 pixels, by class when the model has the release's classes) and the numbers are those
+of the training report. A class with fewer than 10 marked cells keeps its counts but has its
+precision, recall and F1 greyed, because so few cells cannot support them. **Score all tiles**
+pools the whole split; its mean F1 over the four inflammatory types is the number to quote (our
+detector gives 0.596 on the development split, as the training report does). The development
+split chose the best training epoch, so its scores run slightly high, and the model learned from
+the training split, so its scores are not a fair measure; the page says so beside each score.
+
+The held-out test split is never listed or served: every tile route answers 404 for a test tile.
+
 ## Speed
 
 On one 1 × 1 mm region of a colon slide, with an RTX 2080 Ti, KongNet takes 4 to 5.5 seconds
 once the card has warmed up: about 2.5 seconds to read and resize the region on the processor
-and about 1.5 seconds on the card. The first runs after starting or after a pause take 8 to 25
-seconds, and loading the model adds about 30 seconds once. HoVer-Net takes about 66 seconds,
+and about 1.5 seconds on the card. Without the start-up preparation, the first runs take 8 to 25
+seconds and loading the model adds about 30 seconds; with it, the first count took 5.2 seconds. HoVer-Net takes about 66 seconds,
 because it works at twice the resolution, and about 100 seconds to load. On a processor without
 a graphics card, KongNet needs about 20 seconds for 0.25 × 0.25 mm. `scripts/benchmark.py`
 measures this on your own slide:
@@ -92,6 +121,10 @@ measures this on your own slide:
 ```powershell
 uv run python scripts/benchmark.py data/<slide> --x 20000 --y 15000 --mm 1.0
 ```
+
+On the labelled tiles, with the same card, one tile takes a fraction of a second. Scoring all 772
+development tiles takes about 5 seconds with our detector and about 20 seconds with KongNet.
+HoVer-Net takes about a second per tile, so a whole split takes minutes.
 
 ## Tests
 
