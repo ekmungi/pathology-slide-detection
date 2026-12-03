@@ -91,6 +91,7 @@ the peaks of each map above 0.5.
 | `models.py`, `losses.py`, `sampler.py`, `augment.py`, `decode.py` | The detector and its training parts |
 | `trainer.py`, `train.py` | The training loop with exact resume, and the command-line run used on Colab |
 | `evaluation.py` | Scores a model on a split and exports it with a `model.json` for the application |
+| `tune_decode.py` | Sweeps the detection threshold and peak spacing on the development split and writes a tuned `model.json` with one threshold per class |
 | `specs/` | One specification per experiment: question, data, training settings and budget |
 
 ### Running it
