@@ -1,0 +1,45 @@
+# Experiment specification for plaques/exp-001: the first viral-plaque counter, the rung-1 U-Net with three output maps
+# (plaque centres, plaque area, well area) trained on VACVPlaque photos at half resolution.
+# train.py hands the run to plaques/train.py because --exp starts with "plaques/"; plaques/train.py reads [train].
+
+[experiment]
+id = "plaques/exp-001"
+task = "viral-plaques"
+question = "How close does the rung-1 centre-map U-Net, given plaque-area and well-area maps, come to StarDist's plaque AP on VACVPlaque?"
+hypothesis = "On the development photos the plaque AP at IoU 0.5 (TP / (TP + FP + FN), averaged over photos) reaches at least 0.50 after 60 epochs, against 0.538 for StarDist in De et al. 2025 (Table 3, on the official test split); below 0.40 counts as failing."
+kind = "explore"   # one seed now; more seeds before any claim of a match
+
+[data]
+name = "VACVPlaque (211 phone photos of vaccinia plaque assays in 6-well plates, 3264 x 2448 pixels)"
+mode = "fetch"   # three zips (1.74 GB) downloaded from RODARE onto the machine's disk each session by plaques/vacv.py and checked by MD5
+source = "RODARE record 3003 (doi 10.14278/rodare.3003); licence CC BY 4.0; download approved by Anant on 2026-12-03"
+class = "public"
+split = "plaques/split.tsv, fixed by its SHA-256 in plaques/splits.py: the paper's 21 test photos are the held-out test; photos of the same plate as a test or development photo are excluded from training; 98 training, 36 development, 56 excluded"
+
+[train]
+model = "unet_resnet34"
+epochs = 60
+batch_size = 8
+lr = 0.001
+weight_decay = 0.0001
+seed = 0
+checkpoint_every = 1000   # about 98 steps an epoch, so about six checkpoints in the run
+heartbeat_every_s = 5.0
+score_every = 10          # whole-photo scoring takes about a minute, so it runs six times
+num_workers = 2
+amp = true
+pretrained = true
+augment = true
+crops_per_photo = 8
+crop = 512                # pixels at half resolution: about one and a half wells
+scale = 0.5
+tune = true
+
+[budget]
+hardware = "T4"   # never a TPU, the code needs CUDA
+max_hours = 1.0   # the smoke test measures the speed; epochs shrink if the run would not fit
+max_compute_units = 4
+max_retries = 2
+
+[stopping]
+ask_if = "the training loss has not fallen by epoch 5, the development AP at IoU 0.5 is below 0.2 at epoch 20, or the heartbeat is older than 120 seconds"
