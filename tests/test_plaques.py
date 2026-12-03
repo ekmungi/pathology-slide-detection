@@ -254,7 +254,8 @@ def test_report_reads_the_test_photos_once_through_the_viewer_adapter(tmp_path, 
 
 def test_viewer_cases_carry_the_photo_its_true_plaques_and_whether_the_model_saw_it(tmp_path):
     image, plaques, _ = synthetic_photo()
-    stems = export_cases.export_cases([("test", "IMG_1.tif", image, plaques)], tmp_path, "plaques-exp-001-run-001", "test")
+    photo = [("test", "IMG_1.tif", image, plaques)]
+    stems = export_cases.export_cases(photo, tmp_path, "plaques-exp-001-run-001", "test", with_truth=True)
     assert stems == ["IMG_1"]
     from PIL import Image
     assert np.array_equal(np.asarray(Image.open(tmp_path / "IMG_1.png")), image)
@@ -264,3 +265,7 @@ def test_viewer_cases_carry_the_photo_its_true_plaques_and_whether_the_model_saw
     assert case["split"] == "test" and case["seen"] == {"plaques-exp-001-run-001": "not seen"}
     assert json.loads((tmp_path / "protocol.json").read_text())["line_up"] == ["truth", "plaques-exp-001-run-001"]
     assert export_cases.case_record("train", "m", "train")["seen"] == {"m": "seen"}
+    plain = tmp_path / "plain"
+    export_cases.export_cases(photo, plain, "m", "test")
+    assert not list(plain.glob("*.truth.json"))
+    assert json.loads((plain / "protocol.json").read_text())["line_up"] == ["m"]

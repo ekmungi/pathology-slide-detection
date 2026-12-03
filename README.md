@@ -145,7 +145,7 @@ of the well map. The peak threshold and spacing are chosen on the development ph
 | `plaques/metrics.py`, `plaques/evaluate.py` | The paper's AP and IoU_R, centre F1 and per-well count errors |
 | `plaques/train.py`, `plaques/export.py` | The training run (started through `train.py`) and the model folder for the viewer |
 | `plaques/report.py` | Scores a model folder once on the held-out test photos, at half and at full resolution |
-| `plaques/export_cases.py` | Copies photos into a viewer task folder with their true plaque centres and case files |
+| `plaques/export_cases.py` | Copies photos into a viewer task folder with their case files (and, optionally, their true plaque centres) |
 
 ```
 python train.py --spec specs/plaques-exp-001_centre-area-unet.toml --exp plaques/exp-001 --run-id run-001
