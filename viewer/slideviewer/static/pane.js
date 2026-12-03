@@ -244,17 +244,24 @@ class Pane {
     this.dots.show(r.cells, colors, visible, this.image.mpp);
     const targets = model.target_classes;
     const total = targets.reduce((sum, c) => sum + (r.counts[c] || 0), 0);
-    const table = this.countTable(r.counts, targets, colors, r.area_mm2);
-    this.fillCard(number(total), headlineNoun(targets, total),
-      `in ${areaText(r.area_mm2)}, ${number(Math.round(total / r.area_mm2))} per mm²`,
-      [table, make("p", "muted small", `${number(r.cells.length)} nuclei in all.`), this.pooledPart(model)]);
+    // A model counted in pixels has no physical scale, so it gets no area and no density.
+    const pixels = model.units === "pixels";
+    const table = this.countTable(r.counts, targets, colors, pixels ? null : r.area_mm2, model.count_label);
+    const where = this.region ? "in the region" : "on the whole picture";
+    this.fillCard(number(total), headlineNoun(targets, total, model.count_label),
+      pixels ? where : `in ${areaText(r.area_mm2)}, ${number(Math.round(total / r.area_mm2))} per mm²`,
+      [table, make("p", "muted small", `${number(r.cells.length)} ${model.count_label ? "found" : "nuclei"} in all.`), this.pooledPart(model)]);
   }
 
-  /** The count table, whose boxes show and hide each class on the image. */
-  countTable(counts, targets, colors, area) {
+  /**
+   * The count table, whose boxes show and hide each class on the image. area is null for a model
+   * counted in pixels, which drops the density column; label is the model's own word for what it counts.
+   */
+  countTable(counts, targets, colors, area, label = "") {
     const table = make("table");
     const head = make("tr");
-    [["toggle", ""], ["", "Class"], ["num", "Cells"], ["num", "per mm²"]].forEach(([c, t]) => head.append(make("th", c, t)));
+    const columns = [["toggle", ""], ["", "Class"], ["num", label ? "Count" : "Cells"], ...(area === null ? [] : [["num", "per mm²"]])];
+    columns.forEach(([c, t]) => head.append(make("th", c, t)));
     table.append(make("thead"), make("tbody"));
     table.tHead.append(head);
     table.tBodies[0].append(...countRows(counts, targets, colors, area, this.hidden, (name, shown) => this.toggleClass(name, shown)));

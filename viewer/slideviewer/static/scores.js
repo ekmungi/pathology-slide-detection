@@ -43,8 +43,9 @@ function labelCell(name, color) {
   return td;
 }
 
-/** The noun for a count of the model's target classes: "inflammatory cells", "nuclei"... */
-function headlineNoun(targets, total) {
+/** The noun for a count of the model's target classes: the model's own label, or "inflammatory cells", "nuclei"... */
+function headlineNoun(targets, total, label = "") {
+  if (label) return label;
   if (targets.length && targets.every((c) => INFLAMMATORY.has(c))) return total === 1 ? "inflammatory cell" : "inflammatory cells";
   if (targets.length === 1 && targets[0] === "nucleus") return total === 1 ? "nucleus" : "nuclei";
   return total === 1 ? "target cell" : "target cells";
@@ -81,8 +82,9 @@ function scoreRows(rows, targets, colors, hidden, onToggle) {
 }
 
 /**
- * Count table rows (show box, Class, Cells, per mm²). hidden is the set of classes not drawn;
- * onToggle(name, shown) is called when a box changes. Classes that are not targets come last.
+ * Count table rows (show box, Class, Cells, per mm²). area is in mm², or null for a model counted in
+ * pixels, whose rows have no density. hidden is the set of classes not drawn; onToggle(name, shown)
+ * is called when a box changes. Classes that are not targets come last.
  */
 function countRows(counts, targets, colors, area, hidden, onToggle) {
   const others = Object.keys(counts).filter((c) => !targets.includes(c));
@@ -90,7 +92,8 @@ function countRows(counts, targets, colors, area, hidden, onToggle) {
     const tr = make("tr", targets.includes(name) ? "" : "other");
     tr.classList.toggle("off", hidden.has(name));
     const count = counts[name] || 0;
-    tr.append(toggleCell(name, hidden, onToggle), labelCell(name, colors[name]), numberCell(number(count)), numberCell(area > 0 ? number(Math.round(count / area)) : "–"));
+    tr.append(toggleCell(name, hidden, onToggle), labelCell(name, colors[name]), numberCell(number(count)));
+    if (area !== null) tr.append(numberCell(area > 0 ? number(Math.round(count / area)) : "–"));
     return tr;
   });
 }

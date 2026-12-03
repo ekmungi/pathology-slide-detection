@@ -55,6 +55,34 @@ def test_own_model_folder_plugs_in_without_code_change(tmp_path):
     assert detector.detect(np.zeros((8, 8, 3), np.uint8))[0]["cls"] == "lymphocyte"
 
 
+def plaque_folder(tmp_path, **extra):
+    """A model folder for a task counted in pixels, with extra model.json keys."""
+    folder = tmp_path / "plaques"
+    folder.mkdir()
+    (folder / "detector.py").write_text(CUSTOM_DETECTOR)
+    card = {"adapter": "detector.py:Detector", "mpp": 1.0, "classes": ["plaque"], "task": "viral-plaques", **extra}
+    (folder / "model.json").write_text(json.dumps(card))
+    return {s.id: s for s in list_models(tmp_path)}["plaques"]
+
+
+def test_model_names_its_count_and_its_units(tmp_path):
+    spec = plaque_folder(tmp_path, count_label="plaques", units="pixels")
+    assert spec.available
+    assert spec.public()["count_label"] == "plaques"
+    assert spec.public()["units"] == "pixels"
+
+
+def test_model_without_count_label_or_units_keeps_the_old_meaning(tmp_path):
+    spec = plaque_folder(tmp_path)
+    assert spec.public()["count_label"] == ""  # the page picks the noun from the target classes
+    assert spec.public()["units"] == "micrometres"
+
+
+def test_unknown_units_are_reported_not_fatal(tmp_path):
+    spec = plaque_folder(tmp_path, units="furlongs")
+    assert not spec.available and "units" in spec.error
+
+
 def test_broken_model_folder_is_reported_not_fatal(tmp_path):
     folder = tmp_path / "broken"
     folder.mkdir()

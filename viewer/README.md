@@ -116,6 +116,12 @@ RGB array at the model's µm per pixel, and `detect` returns one dictionary per 
 `slideviewer.tiling.detect_in_patches` cuts a large region into patches for a model that takes a
 fixed patch size.
 
+Two keys are optional. `"count_label"` is the word under the headline count, such as `"plaques"`;
+without it the viewer names the count from the target classes ("inflammatory cells", "nuclei").
+`"units": "pixels"` is for a task with no physical scale, such as a photographed well plate: the
+pane then shows counts only, with no area and no density per mm². The default is
+`"micrometres"`, and any other value marks the model folder as not usable.
+
 A `detector.py` is Python code, and the viewer runs it with your rights the first time the model
 is used. Add only model folders you trust. Weights files are safe on their own, because they are
 loaded with `weights_only=True`, and `model.json` may name only files inside its own folder.
