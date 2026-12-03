@@ -25,27 +25,50 @@ tile by tile and runs the model; the browser shows the slide with OpenSeadragon.
    "Ground truth" below), and a case file `<picture>.case.json` says which models have seen the
    picture in training (see "Cases and protocols" below).
 3. Put each model in its own folder under `models/` (see below).
-4. Start it:
+4. Start it. The simplest way is to double-click `start.bat` in this `viewer` folder in File
+   Explorer. A window opens and shows the server's messages, and a browser tab opens at
+   `http://127.0.0.1:8000` once the viewer is ready. To stop the viewer, close that window. For a
+   desktop shortcut, right-click `start.bat`, choose **Show more options**, then **Send to** and
+   **Desktop (create shortcut)**.
+
+   The same from a PowerShell window in this folder:
 
    ```powershell
    uv run python -m slideviewer
    ```
 
-   A browser tab opens at `http://127.0.0.1:8000`. The panel on the right has one tab per task and
+   The viewer chooses the graphics card or the processor when it starts. After connecting or
+   disconnecting the graphics card, close the window and start the viewer again; the first line of
+   the window names the device (`device cuda` for the graphics card, `device cpu` for the processor).
+   If another program already uses port 8000, the window says so; start it on another port with
+   `start.bat --port 8010` and open `http://127.0.0.1:8010`.
+
+   The page: The panel on the right has one tab per task and
    shows the task's images as thumbnails; one click opens an image. Only the image on screen and the
    two opened before it are kept open, so switching back is immediate and a large folder costs no
    memory. Thumbnails are made once and cached in `data/.thumbnails/`.
 
    **Panes** splits the view into one, two or four panes. Each pane has its own list of the task's
-   models; the panes pan and zoom together. Press **Draw region** and drag a rectangle on any pane
-   (or hold Shift and drag), or press **Use visible area**, then press **Count cells**: every pane
-   counts the same region with its own model. The graphics card runs one model at a time, so the
+   models; the panes pan and zoom together. Press **Count cells** and every pane counts what is on
+   screen with its own model. To count a smaller area, press **Draw region** and drag a rectangle on
+   any pane (or hold Shift and drag). Drag the region to move it, or drag its edges and corners to
+   resize it; counts made before such a change stay on screen, faded, until Count cells runs again.
+   Count cells counts the region while at least 90% of it is on screen, and what is on screen
+   otherwise, so zooming in on part of a region and pressing Count cells counts what you see. Delete
+   removes the region. A new image opens at the zoom and position of the image before it when the
+   two are the same size; an image opened before keeps its own view. The graphics card runs one model at a time, so the
    panes queue; each pane says whether its model is running or waiting, and fills in when its model
    finishes. Each cell is a dot coloured by class, and the card at the bottom of the pane gives the
    count of the model's target cells and their density; a click on the card opens the count per
    class, whose boxes show and hide each class. On a labelled picture the score table has the same
    boxes, which hide a class's dots and its rings together. Each pane keeps its own choice. While
    runs go on, the button reads **Cancel** (Esc does the same).
+
+   **+** above the thumbnails adds images to the open task: choose **Add a folder…** or **Add
+   pictures…**, and the server opens the Windows dialog on this computer. The images stay where they
+   are and nothing is copied; a folder adds every picture and slide inside it. The list of added
+   folders and pictures is kept in `data/.sources.json`, so it survives a restart. A folder or a
+   picture that has moved since is skipped.
 
    **Class colours** at the foot of the panel has a colour picker per class for the models' dots
    and one for the pathologists' rings. The choices are kept in this browser, as are the task, the
