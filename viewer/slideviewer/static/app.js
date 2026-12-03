@@ -114,9 +114,12 @@ async function openImage(id) {
     setLayout(saved.layout);
     restoreCase(saved);
   }
-  setNotice(state.image.mpp_assumed ? `This picture has no resolution; the viewer assumes ${state.image.mpp} µm per pixel.` : "");
+  setNotice(state.image.mpp_assumed && !countsInPixels() ? `This picture has no resolution; the viewer assumes ${state.image.mpp} µm per pixel.` : "");
   updateHint();
 }
+
+/** True when every model of the task counts in pixels, so a picture's missing resolution does not matter. */
+const countsInPixels = () => taskModels().length > 0 && taskModels().every((m) => m.units === "pixels");
 
 /** A pane's list changed: remember the choice and show the new choice on the region last counted. */
 function modelChosen(pane, id) {
