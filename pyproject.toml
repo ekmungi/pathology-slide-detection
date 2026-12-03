@@ -1,0 +1,15 @@
+[project]
+name = "pathology-slide-detection"
+version = "0.1.0"
+description = "Detector training for finding and counting inflammatory cells in pathology images, run on Google Colab."
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+# Needed only on this computer, for the tests and the local tiny runs. Colab already has torch, torchvision, numpy,
+# scipy, matplotlib and gdown installed.
+local = ["torch", "torchvision", "numpy", "scipy", "matplotlib", "gdown", "pytest", "nbclient", "nbformat", "ipykernel"]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "tests"]
+testpaths = ["tests"]

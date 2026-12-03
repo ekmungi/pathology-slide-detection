@@ -1,0 +1,41 @@
+# Experiment specification for exp-002: the first training run of the slimmed KongNet centre-map detector on CoNIC.
+# train.py reads the [train] table as its defaults; the Colab skill reads the rest to check the budget and the data.
+
+[experiment]
+id = "exp-002"
+question = "How close does a slimmed KongNet (a U-Net with an ImageNet ResNet-34 encoder predicting six centre maps) trained on the CoNIC training split come to KongNet's published inflammatory-cell F1?"
+hypothesis = "The four-class mean F1 (lymphocyte, plasma, neutrophil, eosinophil; 6-pixel radius) on the development split reaches at least 0.50 after 100 epochs, against 0.601 for KongNet and 0.570 for StarDist; below 0.40, or below the block zero baseline, counts as failing."
+kind = "explore"   # one seed now; three seeds before any claim of a match
+
+[data]
+name = "CoNIC 2022 (Lizard patches, 256 x 256 pixels at 0.5 micrometres per pixel)"
+mode = "fetch"   # downloaded onto the machine's disk each session by conic.ensure_data; nothing kept in Drive
+source = "the challenge organisers' public Google Drive folder, fetched with gdown; licence CC BY-NC-SA 4.0"
+class = "public"
+split = "rebuilt at run time by conic.load_split and checked against its recorded fingerprint: grouped by source image, stratified by cohort, 70/15/15 with seed 0; rounds use the development split; the held-out test split is read once, at the end of the project"
+
+[train]
+model = "unet_resnet34"
+epochs = 100
+batch_size = 16
+lr = 0.001
+weight_decay = 0.0001
+seed = 0
+checkpoint_every = 2000   # a checkpoint is about 295 MB in Drive; every 2,000 steps (a few minutes) keeps about 11 writes per run
+heartbeat_every_s = 5.0
+score_every = 5
+bootstrap = 1000
+num_workers = 2
+amp = true
+pretrained = true
+augment = true
+balanced = true
+
+[budget]
+hardware = "T4"   # never choose a TPU, the code needs CUDA; an L4 only if the smoke test shows a T4 cannot finish in time
+max_hours = 2.0   # the approved time; the 200-step smoke test measures the speed, and epochs shrink if it would not fit
+max_compute_units = 20
+max_retries = 2
+
+[stopping]
+ask_if = "the training loss has not fallen by epoch 5, the development four-class F1 is below the block zero baseline at epoch 20, or the heartbeat is older than 120 seconds"

@@ -44,6 +44,67 @@ The project uses public datasets only. Several of them are licensed for non-comm
 research, so this repository is for research and learning and holds no data, model weights
 or images. Each dataset's licence is recorded before the dataset is used.
 
+| Used here | Licence | Note |
+|---|---|---|
+| Lizard and CoNIC 2022 data | CC BY-NC-SA 4.0 | Non-commercial research only; anything derived is shared under the same terms. Downloaded at run time, never stored here |
+| ResNet-34 encoder code (torchvision) | BSD 3-Clause | |
+| ImageNet-pretrained ResNet-34 weights (torchvision) | Research use | Trained on ImageNet, whose terms allow non-commercial research only. Downloaded at run time |
+| `tests/reference_tiatoolbox.py` | BSD 3-Clause | A copy of TIAToolbox's pairing function, kept with its notice, used only to test the scoring |
+
+Trained model weights are kept in the artifacts folder, outside this repository, and fall under
+the data's CC BY-NC-SA 4.0 terms.
+
+## The first detector: inflammatory cells in CoNIC
+
+The first model finds and classifies nuclei in the CoNIC 2022 patches (4,981 patches of 256 x 256
+pixels at 0.5 micrometres per pixel, drawn from the Lizard colon dataset). It is trained on all six
+Lizard classes, and its headline score is the mean F1 of the four inflammatory classes: lymphocyte,
+plasma cell, neutrophil and eosinophil.
+
+**Scoring.** A detection counts as correct when it pairs with a labelled nucleus of the same class
+within 6 pixels (3 micrometres). Pairing is one to one, as in TIAToolbox's `pair_coordinates`, and
+true positives, false positives and misses are pooled over all patches before F1 is computed. The
+target is KongNet (arXiv:2510.23559), whose four-class mean F1 under this rule is 0.601; StarDist
+scores 0.570. Intervals come from a bootstrap over whole source images.
+
+**Splits.** Each patch goes to training, development or held-out test, grouped by source image
+so that no image contributes to two splits, and stratified by cohort (70/15/15, seed 0). The split
+is rebuilt from the patch names on every run and checked against a recorded fingerprint, so every
+run uses the same one. All tuning uses the development split. The test split is read once, at the end.
+
+**Model.** A U-Net with an ImageNet ResNet-34 encoder predicts one centre map per class. Training
+targets are small disks at each labelled centre; the loss is Dice plus focal loss; patches are drawn
+with class-balanced sampling; augmentation is flips, quarter turns and stain jitter. Detections are
+the peaks of each map above 0.5.
+
+### Files
+
+| File | What it does |
+|---|---|
+| `conic.py` | Downloads the release, builds the splits, extracts nucleus centres and renders training targets |
+| `scoring.py` | The scoring rule: pairing, pooled F1, count R squared and bootstrap intervals |
+| `baseline.py` | The floor: haematoxylin peaks, every peak called a lymphocyte |
+| `models.py`, `losses.py`, `sampler.py`, `augment.py`, `decode.py` | The detector and its training parts |
+| `trainer.py`, `train.py` | The training loop with exact resume, and the command-line run used on Colab |
+| `evaluation.py` | Scores a model on a split and exports it with a `model.json` for the application |
+| `specs/` | One specification per experiment: question, data, training settings and budget |
+
+### Running it
+
+```
+pip install -e ".[local]"
+pytest
+python baseline.py
+python train.py --spec specs/exp-002_slim-kongnet.toml --exp exp-002 --run-id run-001
+```
+
+The first run downloads the CoNIC release (CC BY-NC-SA 4.0) to a cache folder outside the
+repository. Run outputs go to an artifacts folder outside the repository: metrics, checkpoints,
+the best model and a `DONE` marker. A run started again with the same run id resumes from its
+newest checkpoint.
+
 ## Status
 
-Early research stage. No code yet.
+The scoring pipeline and the baseline run on the development split. The baseline's four-class
+mean F1 is 0.078 (lymphocyte F1 0.31); it is the floor the trained detector must clear. The
+first training run of the detector is next.
