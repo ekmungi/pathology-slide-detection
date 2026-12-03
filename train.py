@@ -205,8 +205,22 @@ def run(args, images, centres, names, train_pos, dev_pos, say=print):
     return metrics
 
 
+def is_plaque_run(argv):
+    """Returns True when the command line names an experiment of the viral-plaques task (--exp plaques/...)."""
+    for i, token in enumerate(argv):
+        value = argv[i + 1] if token == "--exp" and i + 1 < len(argv) else token[6:] if token.startswith("--exp=") else None
+        if value is not None:
+            return value.startswith("plaques/")
+    return False
+
+
 def main(argv=None):
-    """Command line entry point: loads the CoNIC data, then calls run()."""
+    """Command line entry point: loads the CoNIC data, then calls run(). A viral-plaques run goes to plaques/train.py,
+    because the Colab launcher always starts this file."""
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if is_plaque_run(argv):
+        from plaques import train as plaque_train
+        return plaque_train.main(argv)
     args = parse_args(argv)
     root = Path(args.artifact_root) if args.artifact_root else paths.artifact_root()
     run_dir = paths.run_dir(args.exp, args.run_id, root)
