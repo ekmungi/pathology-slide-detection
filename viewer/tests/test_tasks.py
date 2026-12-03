@@ -69,3 +69,21 @@ def test_a_region_scores_only_the_cells_inside_it(client):
     body = {"image": tile, "model": "classic", "x": 0, "y": 0, "w": 160, "h": 100}  # the two top nuclei
     result = client.post("/api/detect", json=body).json()
     assert len(result["cells"]) == 2 and len(result["truth"]) == 2
+
+
+def test_only_the_last_images_opened_stay_open_and_thumbnails_are_cached_on_disk(tmp_path):
+    from slideviewer.library import OPEN_IMAGES, THUMBNAIL_FOLDER, Library
+
+    data = tmp_path / "data" / "inflammation"
+    data.mkdir(parents=True)
+    for i in range(OPEN_IMAGES + 2):
+        Image.fromarray(np.full((64, 64, 3), 40 * i, dtype=np.uint8)).save(data / f"p{i}.png")
+    library = Library(tmp_path / "data", tmp_path / "models", device="cpu")
+    ids = list(library.images())
+    library.thumbnail(ids[0])
+    assert not library._sources  # a thumbnail does not keep its image open
+    assert len(list((tmp_path / "data" / THUMBNAIL_FOLDER).glob("*.jpg"))) == 1
+    assert len(library.images()) == OPEN_IMAGES + 2  # the thumbnail folder holds no images to list
+    for image_id in ids:
+        library.source(image_id)
+    assert list(library._sources) == ids[-OPEN_IMAGES:]  # the image on screen and the ones just before

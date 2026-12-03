@@ -31,8 +31,9 @@ tile by tile and runs the model; the browser shows the slide with OpenSeadragon.
    ```
 
    A browser tab opens at `http://127.0.0.1:8000`. The panel on the right has one tab per task and
-   shows the task's images as thumbnails; one click opens an image. Every image of every task is
-   opened at start-up and kept in memory, so switching is immediate.
+   shows the task's images as thumbnails; one click opens an image. Only the image on screen and the
+   two opened before it are kept open, so switching back is immediate and a large folder costs no
+   memory. Thumbnails are made once and cached in `data/.thumbnails/`.
 
    **Panes** splits the view into one, two or four panes. Each pane has its own list of the task's
    models; the panes pan and zoom together. Press **Draw region** and drag a rectangle on any pane

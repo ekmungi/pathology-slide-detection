@@ -1,8 +1,9 @@
 """The images and models the server shares between requests.
 
 Images live in one folder per task under the data folder (data/inflammation/, later
-data/viral-plaques/). Every image is opened once and kept open, with its thumbnail, so switching
-images is instant. A picture may carry the cells pathologists marked in a file beside it,
+data/viral-plaques/). Only the image on screen and the two opened before it are kept open, so
+switching back is instant and a large folder costs no memory. Each image's thumbnail is made once
+and cached on disk, in a hidden folder of the data folder. A picture may carry the cells pathologists marked in a file beside it,
 <picture>.truth.json; such a picture is labelled, and runs on it are scored.
 """
 
@@ -24,6 +25,8 @@ log = logging.getLogger(__name__)
 # Loaded models kept in memory: the default line-up of three models plus one switched in. The
 # three take well under 2 GB of the 11 GB of an RTX 2080 Ti; a run's working memory comes on top.
 LOADED_MODELS = 4
+OPEN_IMAGES = 3  # the image on screen and the two opened before it stay open
+THUMBNAIL_FOLDER = ".thumbnails"  # inside the data folder; folders starting with "." hold no images
 TILE_PREFIX = "tile:"  # the image id of a CoNIC tile served straight from the release
 TRUTH_SUFFIX = ".truth.json"
 
@@ -39,8 +42,7 @@ class Library:
     def __init__(self, data_dir: Path, models_dir: Path, device: str, labelled: LabelledTiles | None = None) -> None:
         self.data_dir, self.models_dir, self.device = Path(data_dir), Path(models_dir), device
         self.labelled = labelled
-        self._sources: dict[str, ImageSource] = {}
-        self._thumbnails: dict[str, bytes] = {}
+        self._sources: OrderedDict[str, ImageSource] = OrderedDict()  # the open images, oldest first
         self._truth: dict[str, dict | None] = {}
         self._detectors: OrderedDict[str, object] = OrderedDict()
         self._lock = threading.Lock()
@@ -57,22 +59,41 @@ class Library:
                  "models": sum(m.task == t for m in models)} for t in sorted(found, key=lambda t: (t != DEFAULT_TASK, t))]
 
     def source(self, image_id: str) -> ImageSource:
-        """The opened image for an id. Raises HTTPException 404 for an unknown id."""
+        """The opened image for an id, closing the oldest beyond OPEN_IMAGES. Raises HTTPException 404."""
         with self._lock:
-            if image_id not in self._sources and image_id.startswith(TILE_PREFIX):
-                self._sources[image_id] = ImageSource.from_array(self.labelled.image(self.tile_name(image_id)), 0.5)
             if image_id not in self._sources:
-                info = self.images().get(image_id)
-                if info is None:
-                    raise HTTPException(404, "unknown image")
-                self._sources[image_id] = ImageSource.open(info.path)
+                self._sources[image_id] = self._open(image_id)
+                while len(self._sources) > OPEN_IMAGES:
+                    self._sources.popitem(last=False)  # a run still using it keeps its own reference
+            self._sources.move_to_end(image_id)
             return self._sources[image_id]
 
+    def _open(self, image_id: str) -> ImageSource:
+        """Open an image from the data folder, or a CoNIC tile from the release."""
+        if image_id.startswith(TILE_PREFIX):
+            return ImageSource.from_array(self.labelled.image(self.tile_name(image_id)), 0.5)
+        info = self.images().get(image_id)
+        if info is None:
+            raise HTTPException(404, "unknown image")
+        return ImageSource.open(info.path)
+
     def thumbnail(self, image_id: str) -> bytes:
-        """A small JPEG of the image, made once."""
-        if image_id not in self._thumbnails:
-            self._thumbnails[image_id] = self.source(image_id).thumbnail()
-        return self._thumbnails[image_id]
+        """A small JPEG of the image, made once and cached on disk; the image is not kept open."""
+        info = self.images().get(image_id)
+        if info is None:
+            raise HTTPException(404, "unknown image")
+        stat = info.path.stat()
+        # The file's size and time in the name make a replaced image get a new thumbnail.
+        cached = self.data_dir / THUMBNAIL_FOLDER / f"{image_id}-{stat.st_size}-{int(stat.st_mtime)}.jpg"
+        if cached.is_file():
+            return cached.read_bytes()
+        source = self._sources.get(image_id) or ImageSource.open(info.path)
+        picture = source.thumbnail()
+        cached.parent.mkdir(exist_ok=True)
+        partial = cached.with_suffix(".part")
+        partial.write_bytes(picture)
+        partial.replace(cached)  # a reader never sees half a file
+        return picture
 
     def truth(self, image_id: str) -> dict | None:
         """The marked cells of a labelled image, {"rows": (y, x, class index), "note"}, or None."""
@@ -82,17 +103,16 @@ class Library:
             self._truth[image_id] = read_truth(path) if path is not None and path.is_file() else None
         return self._truth[image_id]
 
-    def preload(self) -> None:
-        """Open every image of every task and make its thumbnail; runs in the background at start-up."""
+    def prepare_thumbnails(self) -> None:
+        """Make the missing thumbnail of every task image; runs in the background at start-up."""
         for image_id, info in self.images().items():
             if not info.task:
                 continue
             try:
                 self.thumbnail(image_id)
-                self.truth(image_id)
             except Exception:  # an unreadable image is reported when it is opened
-                log.exception("could not open image %s", info.name)
-        log.info("images open: %d", len(self._sources))
+                log.exception("could not make a thumbnail of %s", info.name)
+        log.info("thumbnails ready")
 
     def tile_name(self, image_id: str) -> str:
         """The tile name of a "tile:<name>" id. Raises HTTPException 404 for a test, unknown or absent tile."""

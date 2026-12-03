@@ -293,7 +293,7 @@ def create_app(
         return FileResponse(STATIC_DIR / "index.html")
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-    threading.Thread(target=library.preload, daemon=True, name="open-images").start()
+    threading.Thread(target=library.prepare_thumbnails, daemon=True, name="thumbnails").start()
     if warm:
         threading.Thread(target=warm_models, args=(library, runs, warm), daemon=True, name="warm-models").start()
     return app

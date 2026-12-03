@@ -54,8 +54,10 @@ def list_images(folder: Path) -> list[ImageInfo]:
     folder = Path(folder)
     found = []
     for path in sorted(folder.rglob("*")):
+        relative = path.relative_to(folder).as_posix()
+        if relative.startswith(".") or "/." in relative:  # hidden folders, such as the thumbnail cache
+            continue
         if path.is_file() and path.suffix.lower() in SLIDE_SUFFIXES | PICTURE_SUFFIXES:
-            relative = path.relative_to(folder).as_posix()
             image_id = hashlib.sha1(relative.encode()).hexdigest()[:10]
             task = relative.split("/", 1)[0] if "/" in relative else ""
             found.append(ImageInfo(id=image_id, name=relative, path=path, task=task))
