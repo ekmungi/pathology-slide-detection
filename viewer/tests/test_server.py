@@ -47,6 +47,13 @@ def test_requests_naming_this_computer_are_served(client):
         assert client.get("/api/images", headers={"Host": host}).status_code == 200
 
 
+def test_posts_from_other_sites_are_refused(client):
+    # A page elsewhere could otherwise cancel a run or start one with a plain cross-site POST
+    assert client.post("/api/cancel", headers={"Origin": "http://evil.example"}).status_code == 403
+    assert client.post("/api/cancel", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert client.post("/api/cancel", headers={"Origin": "http://127.0.0.1:8766", "Sec-Fetch-Site": "same-origin"}).status_code == 200
+
+
 def test_page_and_scripts_are_revalidated_on_every_load(client):
     # After an update the browser must fetch the new page, never show a cached old one
     assert client.get("/").headers["Cache-Control"] == "no-cache"

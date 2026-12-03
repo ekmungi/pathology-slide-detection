@@ -11,11 +11,12 @@ from __future__ import annotations
 import logging
 import threading
 from collections import OrderedDict
+from urllib.parse import urlsplit
 from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -127,6 +128,16 @@ def create_app(data_dir: Path, models_dir: Path, device: str, warm: tuple[str, .
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
     library = Library(data_dir, models_dir, device)
     runs = RunManager()
+
+    @app.middleware("http")
+    async def same_site_posts_only(request, call_next):
+        # A page on another site may send a plain POST here (to cancel a run, say); browsers mark it, so refuse it
+        if request.method == "POST":
+            origin = urlsplit(request.headers.get("origin", "")).hostname
+            fetch_site = request.headers.get("sec-fetch-site", "same-origin")
+            if (origin is not None and origin not in ALLOWED_HOSTS) or fetch_site not in ("same-origin", "none"):
+                return JSONResponse({"detail": "Requests from other sites are refused."}, status_code=403)
+        return await call_next(request)
 
     @app.middleware("http")
     async def revalidate_page(request, call_next):
