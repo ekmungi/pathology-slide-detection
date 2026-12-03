@@ -75,6 +75,10 @@ RGB array at the model's µm per pixel, and `detect` returns one dictionary per 
 `slideviewer.tiling.detect_in_patches` cuts a large region into patches for a model that takes a
 fixed patch size.
 
+A `detector.py` is Python code, and the viewer runs it with your rights the first time the model
+is used. Add only model folders you trust. Weights files are safe on their own, because they are
+loaded with `weights_only=True`, and `model.json` may name only files inside its own folder.
+
 ## Speed
 
 On one 1 × 1 mm region of a colon slide, with an RTX 2080 Ti, KongNet takes 4 to 5.5 seconds

@@ -72,9 +72,26 @@ class ModelSpec:
         }
 
 
+def _inside(folder: Path, name: str) -> Path:
+    """The path of a file named in model.json. Raises ValueError unless it stays inside the model folder."""
+    path = (folder / name).resolve()
+    if not path.is_relative_to(folder.resolve()):
+        raise ValueError(f"{name} must be a file inside the model folder")
+    return path
+
+
 def _spec(model_id: str, card: dict, folder: Path | None) -> ModelSpec:
     """Build a spec from a model.json dictionary. Raises KeyError or ValueError when it is invalid."""
     weights = card.get("weights", DEFAULT_WEIGHTS.get(card.get("adapter")))
+    if folder is not None:
+        # A model.json may name only files in its own folder, never code or weights elsewhere on the disk
+        if card["adapter"] not in BUILTIN_ADAPTERS:
+            file_name, _, class_name = card["adapter"].rpartition(":")
+            if not file_name or not class_name:
+                raise ValueError(f"adapter {card['adapter']!r} must be a built-in name or \"file.py:Class\"")
+            _inside(folder, file_name)
+        if weights is not None:
+            _inside(folder, weights)
     available = weights is None or (folder is not None and (folder / weights).is_file())
     classes = tuple(card["classes"])
     return ModelSpec(
@@ -112,8 +129,8 @@ def _adapter_class(spec: ModelSpec) -> type:
     if spec.adapter in BUILTIN_ADAPTERS:
         module_name, class_name = BUILTIN_ADAPTERS[spec.adapter].split(":")
         return getattr(importlib.import_module(module_name), class_name)
-    file_name, class_name = spec.adapter.split(":")
-    module_spec = importlib.util.spec_from_file_location(f"model_{spec.id}", spec.folder / file_name)
+    file_name, _, class_name = spec.adapter.rpartition(":")
+    module_spec = importlib.util.spec_from_file_location(f"model_{spec.id}", _inside(spec.folder, file_name))
     module = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(module)
     return getattr(module, class_name)

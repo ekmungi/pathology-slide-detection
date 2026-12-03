@@ -3,6 +3,7 @@
 import json
 
 import numpy as np
+import pytest
 from skimage.draw import disk
 
 from slideviewer.adapters import list_models, load_detector
@@ -60,6 +61,26 @@ def test_broken_model_folder_is_reported_not_fatal(tmp_path):
     (folder / "model.json").write_text("{not json")
     spec = {s.id: s for s in list_models(tmp_path)}["broken"]
     assert not spec.available and spec.error
+
+
+def test_model_files_outside_the_folder_are_refused(tmp_path):
+    # model.json must not point the viewer at code or weights elsewhere on the disk
+    (tmp_path / "elsewhere.py").write_text(CUSTOM_DETECTOR)
+    cards = {
+        "climbs-out": {"adapter": "../elsewhere.py:Detector"},
+        "absolute": {"adapter": f"{(tmp_path / 'elsewhere.py').as_posix()}:Detector"},
+        "weights-out": {"adapter": "detector.py:Detector", "weights": "../w.pt"},
+    }
+    for name, card in cards.items():
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "detector.py").write_text(CUSTOM_DETECTOR)
+        (folder / "model.json").write_text(json.dumps({**card, "mpp": 0.5, "classes": ["lymphocyte"]}))
+    specs = {s.id: s for s in list_models(tmp_path)}
+    for name in cards:
+        assert not specs[name].available and "inside the model folder" in specs[name].error
+        with pytest.raises(RuntimeError):
+            load_detector(specs[name], device="cpu")
 
 
 def test_classic_finds_dark_nuclei():
