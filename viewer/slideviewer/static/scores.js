@@ -86,11 +86,6 @@ function countRows(counts, targets, colors, area, hidden, onToggle) {
   });
 }
 
-/** A note for KongNet, which was trained on CoNIC data and so may have seen the picture. */
-function trainedOnConic(model, what) {
-  return model.id.startsWith("kongnet") ? ` KongNet was trained on CoNIC data, which may include ${what}.` : "";
-}
-
 /** The pooled score to quote for a model, with its label, from a whole-split result. */
 function pooledHeadline(result, model) {
   const pick = (name) => result.rows.find((r) => r.name === name);

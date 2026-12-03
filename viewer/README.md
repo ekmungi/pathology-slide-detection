@@ -22,7 +22,8 @@ tile by tile and runs the model; the browser shows the slide with OpenSeadragon.
    ordinary pictures (`.png`, `.jpg`) both work. A picture carries no resolution, so the viewer
    assumes 0.5 µm per pixel; a file `<picture>.json` holding `{"mpp": 0.25}` overrides it. A file
    `<picture>.truth.json` holding the cells pathologists marked makes the picture labelled (see
-   "Ground truth" below).
+   "Ground truth" below), and a case file `<picture>.case.json` says which models have seen the
+   picture in training (see "Cases and protocols" below).
 3. Put each model in its own folder under `models/` (see below).
 4. Start it:
 
@@ -118,15 +119,41 @@ A `detector.py` is Python code, and the viewer runs it with your rights the firs
 is used. Add only model folders you trust. Weights files are safe on their own, because they are
 loaded with `weights_only=True`, and `model.json` may name only files inside its own folder.
 
+## Cases and protocols
+
+The viewer is organised like a radiology worklist. Each image is a case, and a case file beside it
+gives its source, its split and which models have seen it in training:
+
+```json
+{"source": "dpath", "split": "test", "note": "CoNIC test tile from DigestPath.",
+ "seen": {"exp-003-run-001": "not seen", "kongnet-conic": "seen", "hovernet-pannuke": "not seen"}}
+```
+
+Each pane shows the case file's word for its model: **Seen in training** (the score is not a fair
+test), **May have been seen** (the model's training data is not fully published), or **Not seen in
+training**. A model the case file does not name gets no mark. The thumbnail shows the split.
+
+Each task keeps a hanging protocol in `data/<task>/protocol.json`, the layout a case of that task
+opens with: the number of panes, the model in each pane (`"truth"` is the pathologists' marks),
+whether the marks show on the models' panes, and class colours, which the colours chosen on the
+page override:
+
+```json
+{"panes": 4, "line_up": ["truth", "exp-003-run-001", "kongnet-conic", "hovernet-pannuke"], "marks": true,
+ "colors": {"found": {"lymphocyte": "#22d3ee"}, "marked": {"lymphocyte": "#ffffff"}}}
+```
+
 ## Ground truth on labelled pictures
 
 A labelled picture has a file `<picture>.truth.json` beside it: `{"note": "...", "cells": [{"x":
 ..., "y": ..., "cls": "lymphocyte"}, ...]}`, with the centres in picture pixels and the classes of
-the CoNIC release. Its thumbnail is tagged **Marked**. `scripts/export_tiles.py` copies CoNIC
-development tiles into a task folder this way, choosing the tiles with the most inflammatory cells:
+the CoNIC release. Its thumbnail is tagged **marked**. `scripts/export_tiles.py` copies CoNIC
+tiles into a task folder this way, with a case file each, choosing the tiles with the most
+inflammatory cells. The demonstration uses the held-out test split; KongNet trained on every CoNIC
+tile, so on these tiles only our detector is a fair test:
 
 ```powershell
-uv run python scripts/export_tiles.py --count 24 --out data/inflammation
+uv run python scripts/export_tiles.py --split test --count 24 --out data/inflammation
 ```
 
 On a labelled picture the first pane can show **Pathologists' marks**: one ring per marked cell,
@@ -148,7 +175,9 @@ the tuned thresholds). The development
 split chose the best training epoch, so its scores run slightly high, and the model learned from
 the training split, so its scores are not a fair measure; the page says so beside each score.
 
-The held-out test split is never listed or served: every tile route answers 404 for a test tile.
+The server's own tile routes never list or serve the test split: every tile route answers 404 for
+a test tile. Test tiles reach the viewer only as pictures that the export script copied on
+purpose, and no tuning decision may be based on them.
 
 ## Speed
 

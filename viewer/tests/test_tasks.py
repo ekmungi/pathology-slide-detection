@@ -36,7 +36,7 @@ def test_tasks_come_from_the_image_folders_and_the_models(client):
     tasks = {t["id"]: t for t in client.get("/api/tasks").json()}
     assert list(tasks) == ["inflammation", "viral-plaques"]  # the default task first
     assert tasks["inflammation"]["images"] == 1 and tasks["inflammation"]["models"] >= 1
-    assert tasks["viral-plaques"] == {"id": "viral-plaques", "name": "Viral plaques", "images": 1, "models": 0}
+    assert tasks["viral-plaques"] == {"id": "viral-plaques", "name": "Viral plaques", "images": 1, "models": 0, "protocol": {}}
 
 
 def test_images_are_listed_per_task_with_a_thumbnail(client):
@@ -55,6 +55,7 @@ def test_a_run_on_a_labelled_picture_is_scored_against_the_marked_cells(client):
     tile = client.get("/api/images", params={"task": "inflammation"}).json()[0]["id"]
     info = client.get(f"/api/images/{tile}").json()
     assert info["labelled"] and len(info["truth"]) == 3 and info["truth_note"] == "Development split."
+    assert not info["mpp_assumed"]  # tile.json beside tile.png gives the resolution
     body = {"image": tile, "model": "classic", "x": 0, "y": 0, "w": 256, "h": 256, "group": "selection-1"}
     result = client.post("/api/detect", json=body).json()
     assert len(result["cells"]) == 4 and len(result["truth"]) == 3
@@ -87,3 +88,31 @@ def test_only_the_last_images_opened_stay_open_and_thumbnails_are_cached_on_disk
     for image_id in ids:
         library.source(image_id)
     assert list(library._sources) == ids[-OPEN_IMAGES:]  # the image on screen and the ones just before
+
+
+def test_a_case_file_says_which_models_have_seen_the_picture_and_a_protocol_sets_the_layout(tmp_path):
+    data, models = tmp_path / "data", tmp_path / "models"
+    (data / "inflammation").mkdir(parents=True)
+    models.mkdir()
+    Image.fromarray(np.full((64, 64, 3), 200, dtype=np.uint8)).save(data / "inflammation" / "tile.png")
+    case = {"source": "dpath", "split": "test", "note": "CoNIC test tile.",
+            "seen": {"kongnet-conic": "seen", "ours": "not seen", "odd": "perhaps"}}
+    (data / "inflammation" / "tile.case.json").write_text(json.dumps(case))
+    protocol = {"panes": 2, "line_up": ["truth", "kongnet-conic"], "marks": False,
+                "colors": {"found": {"lymphocyte": "#ff0000", "plasma": "red"}}}
+    (data / "inflammation" / "protocol.json").write_text(json.dumps(protocol))
+    client = TestClient(create_app(data, models, device="cpu"), base_url="http://127.0.0.1:8000")
+    image = client.get("/api/images", params={"task": "inflammation"}).json()[0]
+    assert image["case"]["seen"] == {"kongnet-conic": "seen", "ours": "not seen"}  # an unknown wording is dropped
+    assert client.get(f"/api/images/{image['id']}").json()["case"]["split"] == "test"
+    task = client.get("/api/tasks").json()[0]
+    assert task["protocol"] == {"panes": 2, "line_up": ["truth", "kongnet-conic"], "marks": False,
+                                "colors": {"found": {"lymphocyte": "#ff0000"}}}  # only #rrggbb colours
+
+
+def test_a_broken_case_file_is_ignored(tmp_path):
+    from slideviewer.library import read_case
+
+    broken = tmp_path / "x.case.json"
+    broken.write_text("{not json")
+    assert read_case(broken) == {"source": "", "split": "", "note": "", "seen": {}}

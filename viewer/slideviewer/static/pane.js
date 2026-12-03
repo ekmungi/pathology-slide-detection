@@ -21,6 +21,14 @@ function modelLabel(m) {
   return m.slow ? `${m.name} (slow)` : m.name;
 }
 
+// What a case file may say about a model and a picture, as the pane's mark shows it.
+const SEEN_TEXT = { "seen": "Seen in training", "not seen": "Not seen in training", "may have been seen": "May have been seen" };
+const SEEN_TITLE = {
+  "seen": "This model learned from this picture, so its score here is not a fair test.",
+  "not seen": "This model never trained on this picture.",
+  "may have been seen": "This model may have trained on this picture; its training data is not fully published.",
+};
+const SEEN_CLASS = { "seen": "seen-yes", "not seen": "seen-no", "may have been seen": "seen-maybe" };
 const unique = (names) => [...new Set(names)];
 const inside = (mark, region) => !region
   || (mark.x >= region.x && mark.y >= region.y && mark.x < region.x + region.w && mark.y < region.y + region.h);
@@ -55,12 +63,14 @@ class Pane {
     this.select = make("select");
     this.select.setAttribute("aria-label", `What pane ${this.index + 1} shows`);
     this.select.addEventListener("change", () => this.hooks.onModel(this, this.select.value));
+    this.seen = make("span", "seen");
+    this.seen.hidden = true;
     this.stateText = make("span", "pane-state");
     this.fill = make("div", "fill");
     this.track = make("div", "track");
     this.track.append(this.fill);
     this.track.hidden = true;
-    bar.append(this.select, this.stateText, this.track);
+    bar.append(this.select, this.seen, this.stateText, this.track);
     this.view = make("div", "pane-view");
     const canvas = make("canvas", "dots");
     this.card = make("div", "card");
@@ -125,9 +135,19 @@ class Pane {
   /** Draw the marks and fill the card for what the pane holds. */
   render() {
     if (!this.image) return;
+    this.showSeen();
     if (this.shown === TRUTH) this.renderTruth();
     else if (this.result) this.renderResult();
     else { this.dots.clear(); this.card.hidden = true; }
+  }
+
+  /** The mark saying whether the pane's model has seen this picture in training, from its case file. */
+  showSeen() {
+    const said = this.shown === TRUTH ? "" : (this.image.case.seen[this.shown] || "");
+    this.seen.hidden = !said;
+    this.seen.textContent = SEEN_TEXT[said] || "";
+    this.seen.className = `seen ${SEEN_CLASS[said] || ""}`;
+    this.seen.title = said ? `${SEEN_TITLE[said]} ${this.image.case.note}`.trim() : "";
   }
 
   renderTruth() {
@@ -177,7 +197,7 @@ class Pane {
         table,
         make("p", "muted small", scores.few ? `Grey scores rest on fewer than ${FEW_CELLS} marked cells.` : ""),
         make("p", "muted small", `${rule} ${number(missed)} rings and ${number(wrong)} dots have no partner.`),
-        make("p", "note small", r.truth_note + trainedOnConic(model, "this picture")),
+        make("p", "note small", r.truth_note),
         this.pooledPart(model),
       ]);
   }

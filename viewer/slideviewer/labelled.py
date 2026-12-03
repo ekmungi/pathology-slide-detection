@@ -21,6 +21,7 @@ SHOWN_SPLITS = ("dev", "train")
 SPLIT_NOTES = {
     "dev": "Development split: it chose the best training epoch, so scores here run slightly high.",
     "train": "Training split: the model learned from these tiles, so scores here are not a fair measure.",
+    "test": "Test split: held out, so no threshold, epoch or design choice was based on it.",
 }
 TILE_BATCH = 16
 ANY = "any nucleus"
@@ -40,18 +41,22 @@ def training_modules():
 class LabelledTiles:
     """The development and training tiles of the CoNIC release, with their marked centres."""
 
-    def __init__(self, folder: Path, assignment: dict[str, str] | None = None) -> None:
-        """Open the release in folder; assignment replaces the recorded split only in tests."""
+    def __init__(self, folder: Path, assignment: dict[str, str] | None = None, splits: tuple[str, ...] = SHOWN_SPLITS) -> None:
+        """Open the release in folder; assignment replaces the recorded split only in tests.
+
+        splits names the splits to open. The server always keeps the default, which leaves out the
+        test split; only the export script asks for it, once the test tiles are opened for the demo.
+        """
         conic, _ = training_modules()
         self._images, self._labels, names = conic.load_arrays(folder)
         if assignment is None:
             assignment = conic.load_split(names)  # refuses a release whose split differs from training's
-        self._index = {n: i for i, n in enumerate(names) if assignment[n] in SHOWN_SPLITS}
+        self._index = {n: i for i, n in enumerate(names) if assignment[n] in splits}
         self.split = {n: assignment[n] for n in self._index}
         self._truth: dict[str, np.ndarray] = {}
 
     @classmethod
-    def find(cls, folder: Path | None = None) -> LabelledTiles | None:
+    def find(cls, folder: Path | None = None, splits: tuple[str, ...] = SHOWN_SPLITS) -> LabelledTiles | None:
         """The tiles from `folder` or the training code's data folder; None when the release is absent."""
         if folder is None:
             training_modules()
@@ -60,7 +65,7 @@ class LabelledTiles:
             folder = paths.work_data_dir() / "conic"
         if not all((Path(folder) / f).is_file() for f in ("images.npy", "labels.npy", "patch_info.csv")):
             return None
-        return cls(Path(folder))
+        return cls(Path(folder), splits=splits)
 
     def names(self, split: str) -> list[str]:
         """The tile names of a shown split, in release order."""

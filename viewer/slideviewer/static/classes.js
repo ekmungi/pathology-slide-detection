@@ -16,6 +16,12 @@ const CLASS_LOOK = {
 // Colours for classes that a model brings and the table above does not know.
 const SPARE_COLORS = ["#fb7185", "#34d399", "#60a5fa", "#fbbf24", "#c084fc", "#2dd4bf"];
 const COLOR_STORE = "viewer.colors"; // {found: {class: "#rrggbb"}, marked: {...}}: the colours chosen on the page
+let protocolColors = { found: {}, marked: {} }; // the active task's colours, from its protocol.json
+
+/** Use a task's protocol colours, {found, marked}, under the colours chosen on the page. */
+function setProtocolColors(colors) {
+  protocolColors = { found: (colors && colors.found) || {}, marked: (colors && colors.marked) || {} };
+}
 
 /** The colours chosen on the page, by kind ("found" for the model's dots, "marked" for the rings). */
 function chosenColors() {
@@ -45,9 +51,9 @@ function standardColor(name, modelColors, index = 0) {
   return (modelColors && modelColors[name]) || (CLASS_LOOK[name] || {}).color || SPARE_COLORS[index % SPARE_COLORS.length];
 }
 
-/** The colour to draw a class in: the one chosen on the page for that kind, else the standard one. */
+/** The colour to draw a class in: chosen on the page, else the task's protocol, else the standard one. */
 function classColor(kind, name, modelColors, index = 0) {
-  return chosenColors()[kind][name] || standardColor(name, kind === "found" ? modelColors : null, index);
+  return chosenColors()[kind][name] || protocolColors[kind][name] || standardColor(name, kind === "found" ? modelColors : null, index);
 }
 
 /** Kept for the parts of the page that ask for both at once: {label, color} of a model's class. */

@@ -52,7 +52,9 @@ class Panel {
       picture.loading = "lazy";
       const name = make("span", "thumb-name", image.name.replace(/^.*\//, "").replace(/\.[^.]+$/, ""));
       button.append(picture, name);
-      if (image.labelled) button.append(make("span", "thumb-tag", "Marked"));
+      const split = image.case.split ? image.case.split.charAt(0).toUpperCase() + image.case.split.slice(1) : "";
+      const tag = [split, image.labelled ? (split ? "marked" : "Marked") : ""].filter(Boolean).join(", ");
+      if (tag) button.append(make("span", "thumb-tag", tag));
       button.addEventListener("click", () => this.hooks.onImage(image.id));
       return button;
     }));

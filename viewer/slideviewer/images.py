@@ -147,11 +147,12 @@ class ImageSource:
 
 def _resolution(path: Path, slide: openslide.AbstractSlide) -> tuple[float, bool]:
     """Return (µm per pixel, assumed?) from a sidecar file, the slide's metadata, or the default."""
-    sidecar = path.with_name(path.name + ".json")
-    if sidecar.is_file():
-        mpp = json.loads(sidecar.read_text()).get("mpp")
-        if mpp:
-            return float(mpp), False
+    # Either name is accepted beside the picture: tile.png.json, or tile.json as the export writes.
+    for sidecar in (path.with_name(path.name + ".json"), path.with_suffix(".json")):
+        if sidecar.is_file():
+            mpp = json.loads(sidecar.read_text()).get("mpp")
+            if mpp:
+                return float(mpp), False
     value = slide.properties.get(openslide.PROPERTY_NAME_MPP_X)
     if value:
         return float(value), False

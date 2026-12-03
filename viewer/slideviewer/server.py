@@ -27,7 +27,7 @@ from slideviewer.detection import detect_region
 from slideviewer.labelled import (
     SHOWN_SPLITS, SPLIT_NOTES, TILE_BATCH, LabelledTiles, detect_labelled, detect_tiles, match_flags, pairing, score,
 )
-from slideviewer.library import LOADED_MODELS, TILE_PREFIX, Library  # noqa: F401  LOADED_MODELS: start-up reads it here
+from slideviewer.library import LOADED_MODELS, NO_CASE, TILE_PREFIX, Library  # noqa: F401  LOADED_MODELS: start-up reads it here
 from slideviewer.runs import RunManager
 from slideviewer.tiling import Cancelled
 
@@ -137,8 +137,8 @@ def create_app(
 
     @app.get("/api/images")
     def images(task: str | None = None) -> list[dict]:
-        return [{"id": i.id, "name": i.label, "task": i.task, "labelled": library.truth(i.id) is not None}
-                for i in library.images(task).values()]
+        return [{"id": i.id, "name": i.label, "task": i.task, "labelled": library.truth(i.id) is not None,
+                 "case": library.case(i.id)} for i in library.images(task).values()]
 
     @app.get("/api/images/{image_id}")
     def image_info(image_id: str) -> dict:
@@ -147,6 +147,7 @@ def create_app(
         return {"id": image_id, "width": source.width, "height": source.height, "mpp": source.mpp,
                 "mpp_assumed": source.mpp_assumed, "dz_levels": source.dz_levels,
                 "labelled": truth is not None, "truth_note": truth["note"] if truth else "",
+                "case": library.case(image_id) if not image_id.startswith(TILE_PREFIX) else NO_CASE,
                 # +0.5: a centre given as a pixel index lies in the middle of that pixel on screen
                 "truth": [{"x": float(x) + 0.5, "y": float(y) + 0.5, "cls": training_classes()[int(c)]}
                           for y, x, c in truth["rows"]] if truth else []}

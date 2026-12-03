@@ -4,12 +4,17 @@ Images live in one folder per task under the data folder (data/inflammation/, la
 data/viral-plaques/). Only the image on screen and the two opened before it are kept open, so
 switching back is instant and a large folder costs no memory. Each image's thumbnail is made once
 and cached on disk, in a hidden folder of the data folder. A picture may carry the cells pathologists marked in a file beside it,
-<picture>.truth.json; such a picture is labelled, and runs on it are scored.
+<picture>.truth.json; such a picture is labelled, and runs on it are scored. A case file,
+<picture>.case.json, gives the picture's source and split and which models have seen it in
+training. A task's protocol.json is its hanging protocol: the panes, the model in each pane, whether
+the marks show on the models' panes, and the class colours a case of that task opens with.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 import threading
 from collections import OrderedDict
 from pathlib import Path
@@ -29,6 +34,45 @@ OPEN_IMAGES = 3  # the image on screen and the two opened before it stay open
 THUMBNAIL_FOLDER = ".thumbnails"  # inside the data folder; folders starting with "." hold no images
 TILE_PREFIX = "tile:"  # the image id of a CoNIC tile served straight from the release
 TRUTH_SUFFIX = ".truth.json"
+CASE_SUFFIX = ".case.json"
+PROTOCOL_FILE = "protocol.json"
+SEEN = ("seen", "not seen", "may have been seen")  # the only wordings a case file may use
+LAYOUTS = (1, 2, 4)  # the pane counts the page offers
+COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+NO_CASE = {"source": "", "split": "", "note": "", "seen": {}}  # an image without a case file
+
+
+def _read_json(path: Path) -> dict:
+    """A small JSON file as a dict; {} when it is missing, unreadable or not an object."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        log.warning("could not read %s", path)
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def read_case(path: Path) -> dict:
+    """A case file's source, split, note and {model id: SEEN wording}; unknown wordings are dropped."""
+    raw = _read_json(path)
+    seen = raw.get("seen") if isinstance(raw.get("seen"), dict) else {}
+    return {"source": str(raw.get("source", ""))[:60], "split": str(raw.get("split", ""))[:40],
+            "note": str(raw.get("note", ""))[:400], "seen": {str(k)[:80]: v for k, v in seen.items() if v in SEEN}}
+
+
+def read_protocol(path: Path) -> dict:
+    """A task's hanging protocol, keeping only well-formed fields: panes, line_up, marks, colors."""
+    raw, protocol = _read_json(path), {}
+    if raw.get("panes") in LAYOUTS:
+        protocol["panes"] = raw["panes"]
+    if isinstance(raw.get("line_up"), list):
+        protocol["line_up"] = [str(m)[:80] for m in raw["line_up"]][: LAYOUTS[-1]]
+    if isinstance(raw.get("marks"), bool):
+        protocol["marks"] = raw["marks"]
+    if isinstance(raw.get("colors"), dict):
+        protocol["colors"] = {kind: {str(k)[:40]: v for k, v in colors.items() if isinstance(v, str) and COLOR.fullmatch(v)}
+                              for kind, colors in raw["colors"].items() if kind in ("found", "marked") and isinstance(colors, dict)}
+    return protocol
 
 
 def task_name(task: str) -> str:
@@ -44,6 +88,7 @@ class Library:
         self.labelled = labelled
         self._sources: OrderedDict[str, ImageSource] = OrderedDict()  # the open images, oldest first
         self._truth: dict[str, dict | None] = {}
+        self._cases: dict[str, dict] = {}
         self._detectors: OrderedDict[str, object] = OrderedDict()
         self._lock = threading.Lock()
 
@@ -56,7 +101,9 @@ class Library:
         models, images = list_models(self.models_dir), list_images(self.data_dir)
         found = {m.task for m in models} | {i.task for i in images if i.task}
         return [{"id": t, "name": task_name(t), "images": sum(i.task == t for i in images),
-                 "models": sum(m.task == t for m in models)} for t in sorted(found, key=lambda t: (t != DEFAULT_TASK, t))]
+                 "models": sum(m.task == t for m in models), "protocol": read_protocol(self.data_dir / t / PROTOCOL_FILE)
+                 if (self.data_dir / t / PROTOCOL_FILE).is_file() else {}}
+                for t in sorted(found, key=lambda t: (t != DEFAULT_TASK, t))]
 
     def source(self, image_id: str) -> ImageSource:
         """The opened image for an id, closing the oldest beyond OPEN_IMAGES. Raises HTTPException 404."""
@@ -102,6 +149,14 @@ class Library:
             path = info.path.with_name(info.path.stem + TRUTH_SUFFIX) if info else None
             self._truth[image_id] = read_truth(path) if path is not None and path.is_file() else None
         return self._truth[image_id]
+
+    def case(self, image_id: str) -> dict:
+        """The image's case file, read once; empty fields when it has none."""
+        if image_id not in self._cases:
+            info = self.images().get(image_id)
+            path = info.path.with_name(info.path.stem + CASE_SUFFIX) if info else None
+            self._cases[image_id] = read_case(path) if path is not None and path.is_file() else NO_CASE
+        return self._cases[image_id]
 
     def prepare_thumbnails(self) -> None:
         """Make the missing thumbnail of every task image; runs in the background at start-up."""

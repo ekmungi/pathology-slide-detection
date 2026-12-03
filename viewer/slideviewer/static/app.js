@@ -70,8 +70,14 @@ async function openTask(id) {
   localStorage.setItem(REMEMBER.task, id);
   panel.showTasks(state.tasks, id);
   state.images = await api(`/api/images?task=${encodeURIComponent(id)}`);
-  const line = lineUp(taskModels());
+  // The task's hanging protocol: its panes, the model in each, whether the marks show, its colours.
+  const protocol = (state.tasks.find((t) => t.id === id) || {}).protocol || {};
+  setProtocolColors(protocol.colors);
+  if (typeof protocol.marks === "boolean") $("show-marks").checked = protocol.marks;
+  const named = (protocol.line_up || []).filter((m) => m === TRUTH || (state.models[m] && state.models[m].task === id));
+  const line = unique([...named, ...lineUp(taskModels())]);
   panes.forEach((p, i) => { p.wanted = line[i] || line[line.length - 1] || TRUTH; });
+  if (protocol.panes) setLayout(protocol.panes);
   const models = taskModels();
   panel.showColors(unique([...models.flatMap((m) => m.classes), "lymphocyte", "plasma", "neutrophil", "eosinophil", "epithelial", "connective"]));
   const last = localStorage.getItem(REMEMBER.image);
