@@ -170,5 +170,22 @@ the best epoch was chosen on the development split, and the held-out test split 
 Plasma cells hold almost the whole gap to KongNet, whose plasma F1 is 0.596, so they are the next
 thing to improve.
 
+The plaque detector has been trained once (seed 0, 60 epochs, 52 minutes on one Colab T4). Its
+held-out test photos, the paper's 21, were read once, at full resolution:
+
+| Plaques, 21 test photos | This model | StarDist (paper) |
+|---|---|---|
+| AP at IoU 0.1 | 0.789 | 0.730 |
+| AP at IoU 0.5 | 0.647 | 0.538 |
+| IoU_R at 0.1 / 0.5 | 0.573 / 0.535 | 0.494 / 0.444 |
+| Centre F1 within 10 pixels (precision, recall) | 0.797 (0.871, 0.734) | not reported |
+| Per-well count: mean absolute error, median, Pearson | 16.5, 2.0, 0.946 (126 wells) | not reported |
+| Wells, AP at IoU 0.5 | 1.000 | 1.000 |
+
+The model was trained on 98 photos, because twins of test and development plates were left out,
+and the StarDist figures are one published run. The model under-counts the densest plates by up
+to a third, where touching plaques merge into one peak, so dense plates are the next thing to
+improve.
+
 The viewer runs on a laptop with one graphics card. It runs the community models KongNet and
 HoVer-Net, and it opens a trained detector's model folder without code changes.
