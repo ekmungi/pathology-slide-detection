@@ -31,6 +31,7 @@ PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg"}
 TILE_SIZE = 254
 TILE_OVERLAP = 1
 TILE_QUALITY = 85
+THUMBNAIL_SIZE = 192  # pixels on the longer side of a picture in the image panel
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,12 @@ class ImageInfo:
     id: str
     name: str
     path: Path
+    task: str = ""  # the top folder under the data folder, such as "inflammation"; "" for the folder itself
+
+    @property
+    def label(self) -> str:
+        """The file name without its task folder, as the image panel shows it."""
+        return self.name.split("/", 1)[1] if self.task else self.name
 
 
 def list_images(folder: Path) -> list[ImageInfo]:
@@ -50,7 +57,8 @@ def list_images(folder: Path) -> list[ImageInfo]:
         if path.is_file() and path.suffix.lower() in SLIDE_SUFFIXES | PICTURE_SUFFIXES:
             relative = path.relative_to(folder).as_posix()
             image_id = hashlib.sha1(relative.encode()).hexdigest()[:10]
-            found.append(ImageInfo(id=image_id, name=relative, path=path))
+            task = relative.split("/", 1)[0] if "/" in relative else ""
+            found.append(ImageInfo(id=image_id, name=relative, path=path, task=task))
     return found
 
 
@@ -88,6 +96,14 @@ class ImageSource:
     def dz_levels(self) -> int:
         """Number of Deep Zoom levels; the last one is full resolution."""
         return self._zoom.level_count
+
+    def thumbnail(self, size: int = THUMBNAIL_SIZE) -> bytes:
+        """A small JPEG of the whole image for the image panel."""
+        with self._lock:
+            picture = self._slide.get_thumbnail((size, size))
+        out = io.BytesIO()
+        _on_white(picture.convert("RGBA")).save(out, "JPEG", quality=TILE_QUALITY)
+        return out.getvalue()
 
     def dzi(self) -> str:
         """The Deep Zoom descriptor that OpenSeadragon reads."""

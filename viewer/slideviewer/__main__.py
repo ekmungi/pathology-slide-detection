@@ -33,15 +33,17 @@ OWN_ADAPTER = "centre_map_unet"  # the adapter of the model folders this project
 
 
 def models_to_warm(specs) -> tuple[str, ...]:
-    """The ids to load at start-up: our first fast model and the first fast community model.
+    """The ids to load at start-up: our first model and every community model, the slow ones last.
 
-    That is the pair a demonstration compares. When a group has none, the next fast model takes
-    its place, up to LOADED_MODELS. Slow models and the classical finder are never warmed.
+    That is the default line-up of the split view. When there is no community model, our next
+    model takes its place. The classical finder is never warmed, and at most LOADED_MODELS are.
     """
-    fast = [s for s in specs if s.available and not s.slow and s.id != "classic"]
-    own = [s.id for s in fast if s.adapter == OWN_ADAPTER][:1]
-    other = [s.id for s in fast if s.adapter != OWN_ADAPTER][:1]
-    picked = own + other + [s.id for s in fast if s.id not in own + other]
+    usable = [s for s in specs if s.available and s.id != "classic"]
+    own = [s.id for s in usable if s.adapter == OWN_ADAPTER and not s.slow]
+    others = [s.id for s in sorted((s for s in usable if s.adapter != OWN_ADAPTER), key=lambda s: s.slow)]
+    picked = own[:1] + others
+    if len(picked) < 2:
+        picked += own[1:2]
     return tuple(picked[:LOADED_MODELS])
 
 

@@ -4,7 +4,20 @@
   "weights": "KongNet_CoNIC_1.pth",
   "mpp": 0.5,
   "patch_size": 256,
-  "classes": ["neutrophil", "epithelial", "lymphocyte", "plasma", "eosinophil", "connective"],
-  "target_classes": ["lymphocyte", "plasma", "neutrophil", "eosinophil"],
-  "description": "Multi-head nucleus detector from the University of Warwick (2026), trained on the CoNIC challenge data from Lizard. Weights: CC BY-NC-SA 4.0, research use only."
+  "classes": [
+    "neutrophil",
+    "epithelial",
+    "lymphocyte",
+    "plasma",
+    "eosinophil",
+    "connective"
+  ],
+  "target_classes": [
+    "lymphocyte",
+    "plasma",
+    "neutrophil",
+    "eosinophil"
+  ],
+  "description": "Multi-head nucleus detector from the University of Warwick (2026), trained on the CoNIC challenge data from Lizard. Weights: CC BY-NC-SA 4.0, research use only.",
+  "task": "inflammation"
 }

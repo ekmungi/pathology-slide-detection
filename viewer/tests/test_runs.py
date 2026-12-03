@@ -85,3 +85,66 @@ def test_progress_endpoint_starts_idle(path, tmp_path):
     client = TestClient(create_app(tmp_path, tmp_path, device="cpu"), base_url="http://127.0.0.1:8000")
     assert client.get(path).json()["stage"] == "idle"
     assert client.post("/api/cancel").json() == {"cancelled": True}
+
+
+def test_runs_of_one_group_queue_in_order_and_the_status_lists_the_waiting_ones():
+    import threading
+    import time
+
+    from slideviewer.runs import RunManager
+
+    runs, release, order, statuses = RunManager(), threading.Event(), [], []
+
+    def slow(ticket):
+        release.wait(2)
+        order.append("a")
+
+    def quick(name):
+        return lambda ticket: order.append(name)
+
+    threads = [threading.Thread(target=runs.run, args=(slow,), kwargs={"group": "g1", "label": "a"})]
+    threads[0].start()
+    time.sleep(0.05)
+    for name in ("b", "c"):
+        threads.append(threading.Thread(target=runs.run, args=(quick(name),), kwargs={"group": "g1", "label": name}))
+        threads[-1].start()
+        time.sleep(0.05)
+    statuses.append(runs.status())
+    release.set()
+    for t in threads:
+        t.join(3)
+    assert order == ["a", "b", "c"]  # every pane of one selection runs, first come first served
+    assert statuses[0]["model"] == "a" and statuses[0]["waiting"] == ["b", "c"]
+    assert runs.status()["stage"] == "idle" and runs.status()["waiting"] == []
+
+
+def test_a_new_group_stops_the_older_groups_runs_waiting_or_running():
+    import threading
+    import time
+
+    from slideviewer.runs import RunManager
+    from slideviewer.tiling import Cancelled
+
+    runs, outcomes = RunManager(), {}
+
+    def until_cancelled(ticket):
+        while not ticket():
+            time.sleep(0.01)
+        raise Cancelled()
+
+    def record(name, work, group):
+        try:
+            runs.run(work, group=group, label=name)
+            outcomes[name] = "done"
+        except Cancelled:
+            outcomes[name] = "cancelled"
+
+    old = [threading.Thread(target=record, args=(n, until_cancelled, "g1")) for n in ("a", "b")]
+    for t in old:
+        t.start()
+        time.sleep(0.05)
+    new = threading.Thread(target=record, args=("c", lambda ticket: None, "g2"))
+    new.start()
+    for t in [*old, new]:
+        t.join(3)
+    assert outcomes == {"a": "cancelled", "b": "cancelled", "c": "done"}

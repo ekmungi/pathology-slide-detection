@@ -186,3 +186,59 @@ def match_flags(truth: np.ndarray, cells: list[dict], model_classes) -> tuple[li
 def _num(value: float) -> float | None:
     """A JSON-safe number: NaN (nothing to score) becomes None."""
     return None if value is None or (isinstance(value, float) and math.isnan(value)) else float(value)
+
+
+def read_truth(path: Path) -> dict:
+    """Read <picture>.truth.json: {"note": str, "cells": [{"x", "y", "cls"}]} with x, y the pixel that
+    holds each marked centre, as the release gives them. Returns {"rows": (y, x, class index), "note"}.
+
+    Raises ValueError for a class the release does not have.
+    """
+    import json
+
+    conic, _ = training_modules()
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    index = {name: i for i, name in enumerate(conic.CLASSES)}
+    unknown = sorted({c["cls"] for c in data["cells"]} - set(index))
+    if unknown:
+        raise ValueError(f"{Path(path).name} marks classes the release does not have: {', '.join(unknown)}")
+    rows = np.array([[c["y"], c["x"], index[c["cls"]]] for c in data["cells"]], dtype=float).reshape(-1, 3)
+    return {"rows": rows, "note": str(data.get("note", ""))}
+
+
+def detect_labelled(source, detector, region: tuple[int, int, int, int], truth: dict, cancel=None) -> dict:
+    """Run a model on a small labelled picture the way the training evaluation does, and score it.
+
+    The whole picture goes through the model in one pass, so the cells and the scores match the
+    training report; only the cells and marked centres inside region (x, y, w, h) count. Returns
+    detect_region's fields plus "truth" (marked cells with "matched"), "pairing", "rows",
+    "mean_f1_target" and "truth_note". Raises ValueError when the region misses the picture.
+    """
+    import time
+
+    from slideviewer.detection import count_cells
+
+    started = time.perf_counter()
+    x, y, w, h = region
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(source.width, x + w), min(source.height, y + h)
+    if x1 <= x0 or y1 <= y0:
+        raise ValueError("The selected region lies outside the image. Select a region on the tissue.")
+    if getattr(cancel, "stage", None) is not None:
+        cancel.stage("finding")
+    pixels = source.read(0, 0, source.width, source.height, target_mpp=source.mpp)
+    inside = lambda px, py: x0 <= px + 0.5 < x1 and y0 <= py + 0.5 < y1  # noqa: E731  the pixel's middle
+    cells = [c for c in detect_tiles(detector, pixels[None], mpp=source.mpp)[0] if inside(c["x"], c["y"])]
+    rows = truth["rows"][[inside(px, py) for py, px, _ in truth["rows"]]] if len(truth["rows"]) else truth["rows"]
+    truth_ok, cells_ok = match_flags(rows, cells, detector.classes)
+    release = training_modules()[0].CLASSES
+    shown = [{"x": float(c["x"]) + 0.5, "y": float(c["y"]) + 0.5, "cls": c["cls"], "score": round(float(c["score"]), 3),
+              "matched": ok} for c, ok in zip(cells, cells_ok)]
+    return {
+        "cells": shown, "counts": count_cells(shown, detector.classes),
+        "area_mm2": (x1 - x0) * source.mpp / 1000 * (y1 - y0) * source.mpp / 1000,
+        "seconds": round(time.perf_counter() - started, 3), "region": [x0, y0, x1 - x0, y1 - y0],
+        "truth": [{"x": float(px) + 0.5, "y": float(py) + 0.5, "cls": release[int(c)], "matched": ok}
+                  for (py, px, c), ok in zip(rows, truth_ok)],
+        "pairing": pairing(detector.classes), "truth_note": truth["note"],
+        **score([rows], [cells], detector.classes, detector.target_classes),
+    }

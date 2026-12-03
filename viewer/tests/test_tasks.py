@@ -1,0 +1,71 @@
+"""Tasks: one image folder per task, the task's models, thumbnails, and scored runs on labelled pictures."""
+
+import json
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+from skimage.draw import disk
+
+from slideviewer.server import create_app
+
+CENTRES = [(40, 40), (40, 120), (120, 80), (200, 200)]  # (y, x) of the nuclei drawn on the labelled tile
+
+
+@pytest.fixture
+def client(tmp_path):
+    data, models = tmp_path / "data", tmp_path / "models"
+    (data / "inflammation").mkdir(parents=True)
+    (data / "viral-plaques").mkdir()
+    models.mkdir()
+    pixels = np.full((256, 256, 3), (232, 182, 212), dtype=np.uint8)
+    for y, x in CENTRES:
+        rr, cc = disk((y, x), 5, shape=pixels.shape[:2])
+        pixels[rr, cc] = (70, 40, 140)
+    Image.fromarray(pixels).save(data / "inflammation" / "tile.png")
+    (data / "inflammation" / "tile.json").write_text(json.dumps({"mpp": 0.5}))
+    cells = [{"x": x, "y": y, "cls": "lymphocyte"} for y, x in CENTRES[:3]]  # the fourth nucleus is not marked
+    (data / "inflammation" / "tile.truth.json").write_text(json.dumps({"note": "Development split.", "cells": cells}))
+    Image.fromarray(pixels).save(data / "viral-plaques" / "plate.png")
+    Image.fromarray(pixels).save(data / "loose.png")  # outside any task folder
+    return TestClient(create_app(data, models, device="cpu"), base_url="http://127.0.0.1:8000")
+
+
+def test_tasks_come_from_the_image_folders_and_the_models(client):
+    tasks = {t["id"]: t for t in client.get("/api/tasks").json()}
+    assert list(tasks) == ["inflammation", "viral-plaques"]  # the default task first
+    assert tasks["inflammation"]["images"] == 1 and tasks["inflammation"]["models"] >= 1
+    assert tasks["viral-plaques"] == {"id": "viral-plaques", "name": "Viral plaques", "images": 1, "models": 0}
+
+
+def test_images_are_listed_per_task_with_a_thumbnail(client):
+    shown = client.get("/api/images", params={"task": "inflammation"}).json()
+    assert [(i["name"], i["labelled"]) for i in shown] == [("tile.png", True)]
+    assert len(client.get("/api/images").json()) == 3  # without a task, every image
+    thumb = client.get(f"/api/images/{shown[0]['id']}/thumbnail")
+    assert thumb.status_code == 200 and thumb.headers["content-type"] == "image/jpeg"
+
+
+def test_models_carry_their_task(client):
+    assert {m["task"] for m in client.get("/api/models").json()} == {"inflammation"}
+
+
+def test_a_run_on_a_labelled_picture_is_scored_against_the_marked_cells(client):
+    tile = client.get("/api/images", params={"task": "inflammation"}).json()[0]["id"]
+    info = client.get(f"/api/images/{tile}").json()
+    assert info["labelled"] and len(info["truth"]) == 3 and info["truth_note"] == "Development split."
+    body = {"image": tile, "model": "classic", "x": 0, "y": 0, "w": 256, "h": 256, "group": "selection-1"}
+    result = client.post("/api/detect", json=body).json()
+    assert len(result["cells"]) == 4 and len(result["truth"]) == 3
+    assert all(t["matched"] for t in result["truth"])  # the classical finder has no classes, so class is ignored
+    assert sum(not c["matched"] for c in result["cells"]) == 1  # the unmarked nucleus has no partner
+    total = next(r for r in result["rows"] if r["name"] == "any nucleus")
+    assert (total["true"], total["found"], total["tp"]) == (3, 4, 3)
+
+
+def test_a_region_scores_only_the_cells_inside_it(client):
+    tile = client.get("/api/images", params={"task": "inflammation"}).json()[0]["id"]
+    body = {"image": tile, "model": "classic", "x": 0, "y": 0, "w": 160, "h": 100}  # the two top nuclei
+    result = client.post("/api/detect", json=body).json()
+    assert len(result["cells"]) == 2 and len(result["truth"]) == 2

@@ -96,7 +96,7 @@ def test_tuned_run_is_named_as_tuned_and_listed_before_older_runs(tmp_path):
     assert "own detection threshold" in own[0].description and "own detection threshold" not in own[1].description
 
 
-def test_start_up_warms_our_first_model_and_the_first_community_model():
+def test_start_up_warms_the_default_line_up():
     from types import SimpleNamespace
 
     from slideviewer.__main__ import models_to_warm
@@ -106,9 +106,9 @@ def test_start_up_warms_our_first_model_and_the_first_community_model():
 
     listed = [spec("exp-003-run-001"), spec("exp-002-run-001"), spec("kongnet-conic", "kongnet"),
               spec("hovernet-pannuke", "hovernet", slow=True), spec("classic", "classic")]
-    assert models_to_warm(listed) == ("exp-003-run-001", "kongnet-conic")  # the pair a demonstration compares
-    assert models_to_warm(listed[:2]) == ("exp-003-run-001", "exp-002-run-001")  # no community model: the next one
-    assert models_to_warm(listed[3:]) == ()  # slow and classical models are never warmed
+    assert models_to_warm(listed) == ("exp-003-run-001", "kongnet-conic", "hovernet-pannuke")  # the default line-up
+    assert models_to_warm(listed[:2]) == ("exp-003-run-001", "exp-002-run-001")  # no community model: our next one
+    assert models_to_warm(listed[4:]) == ()  # the classical finder is never warmed
 
 
 def test_classic_finds_dark_nuclei():

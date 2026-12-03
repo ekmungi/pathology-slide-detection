@@ -1,0 +1,124 @@
+"""The images and models the server shares between requests.
+
+Images live in one folder per task under the data folder (data/inflammation/, later
+data/viral-plaques/). Every image is opened once and kept open, with its thumbnail, so switching
+images is instant. A picture may carry the cells pathologists marked in a file beside it,
+<picture>.truth.json; such a picture is labelled, and runs on it are scored.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections import OrderedDict
+from pathlib import Path
+
+from fastapi import HTTPException
+
+from slideviewer.adapters import DEFAULT_TASK, ModelSpec, list_models, load_detector
+from slideviewer.images import ImageInfo, ImageSource, list_images
+from slideviewer.labelled import LabelledTiles, read_truth
+
+log = logging.getLogger(__name__)
+
+# Loaded models kept in memory: the default line-up of three models plus one switched in. The
+# three take well under 2 GB of the 11 GB of an RTX 2080 Ti; a run's working memory comes on top.
+LOADED_MODELS = 4
+TILE_PREFIX = "tile:"  # the image id of a CoNIC tile served straight from the release
+TRUTH_SUFFIX = ".truth.json"
+
+
+def task_name(task: str) -> str:
+    """How the page names a task: "viral-plaques" becomes "Viral plaques"."""
+    return task.replace("-", " ").capitalize()
+
+
+class Library:
+    """Opened images and loaded models, shared by the request threads."""
+
+    def __init__(self, data_dir: Path, models_dir: Path, device: str, labelled: LabelledTiles | None = None) -> None:
+        self.data_dir, self.models_dir, self.device = Path(data_dir), Path(models_dir), device
+        self.labelled = labelled
+        self._sources: dict[str, ImageSource] = {}
+        self._thumbnails: dict[str, bytes] = {}
+        self._truth: dict[str, dict | None] = {}
+        self._detectors: OrderedDict[str, object] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def images(self, task: str | None = None) -> dict[str, ImageInfo]:
+        """Images in the data folder, by id; with a task, only that task's folder."""
+        return {info.id: info for info in list_images(self.data_dir) if task is None or info.task == task}
+
+    def tasks(self) -> list[dict]:
+        """Every task that has a model or an image folder, the default task first."""
+        models, images = list_models(self.models_dir), list_images(self.data_dir)
+        found = {m.task for m in models} | {i.task for i in images if i.task}
+        return [{"id": t, "name": task_name(t), "images": sum(i.task == t for i in images),
+                 "models": sum(m.task == t for m in models)} for t in sorted(found, key=lambda t: (t != DEFAULT_TASK, t))]
+
+    def source(self, image_id: str) -> ImageSource:
+        """The opened image for an id. Raises HTTPException 404 for an unknown id."""
+        with self._lock:
+            if image_id not in self._sources and image_id.startswith(TILE_PREFIX):
+                self._sources[image_id] = ImageSource.from_array(self.labelled.image(self.tile_name(image_id)), 0.5)
+            if image_id not in self._sources:
+                info = self.images().get(image_id)
+                if info is None:
+                    raise HTTPException(404, "unknown image")
+                self._sources[image_id] = ImageSource.open(info.path)
+            return self._sources[image_id]
+
+    def thumbnail(self, image_id: str) -> bytes:
+        """A small JPEG of the image, made once."""
+        if image_id not in self._thumbnails:
+            self._thumbnails[image_id] = self.source(image_id).thumbnail()
+        return self._thumbnails[image_id]
+
+    def truth(self, image_id: str) -> dict | None:
+        """The marked cells of a labelled image, {"rows": (y, x, class index), "note"}, or None."""
+        if image_id not in self._truth:
+            info = self.images().get(image_id)
+            path = info.path.with_name(info.path.stem + TRUTH_SUFFIX) if info else None
+            self._truth[image_id] = read_truth(path) if path is not None and path.is_file() else None
+        return self._truth[image_id]
+
+    def preload(self) -> None:
+        """Open every image of every task and make its thumbnail; runs in the background at start-up."""
+        for image_id, info in self.images().items():
+            if not info.task:
+                continue
+            try:
+                self.thumbnail(image_id)
+                self.truth(image_id)
+            except Exception:  # an unreadable image is reported when it is opened
+                log.exception("could not open image %s", info.name)
+        log.info("images open: %d", len(self._sources))
+
+    def tile_name(self, image_id: str) -> str:
+        """The tile name of a "tile:<name>" id. Raises HTTPException 404 for a test, unknown or absent tile."""
+        name = image_id.removeprefix(TILE_PREFIX)
+        if not image_id.startswith(TILE_PREFIX) or self.labelled is None or name not in self.labelled.split:
+            raise HTTPException(404, "unknown labelled tile")
+        return name
+
+    def spec(self, model_id: str) -> ModelSpec:
+        """The model's spec. Raises HTTPException 404 for an unknown model."""
+        specs = {spec.id: spec for spec in list_models(self.models_dir)}
+        if model_id not in specs:
+            raise HTTPException(404, "unknown model")
+        return specs[model_id]
+
+    def is_loaded(self, model_id: str) -> bool:
+        """Whether the model is already in memory, so a run needs no loading time."""
+        return model_id in self._detectors
+
+    def detector(self, spec: ModelSpec):
+        """The loaded detector, loading it on first use and keeping the most recent ones."""
+        if spec.id in self._detectors:
+            self._detectors.move_to_end(spec.id)
+            return self._detectors[spec.id]
+        detector = load_detector(spec, self.device)
+        self._detectors[spec.id] = detector
+        while len(self._detectors) > LOADED_MODELS:
+            self._detectors.popitem(last=False)
+        return detector

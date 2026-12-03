@@ -36,8 +36,13 @@ DEFAULT_WEIGHTS = {"centre_map_unet": "weights.pt"}
 # their weights are downloaded into models/<id>/.
 CARDS_DIR = Path(__file__).resolve().parent.parent / "model_cards"
 
+# The task a model serves, such as "inflammation" or "viral-plaques". A model.json written before
+# tasks existed has no task field, and every such model counts inflammatory cells.
+DEFAULT_TASK = "inflammation"
+
 CLASSIC = {
     "name": "Classical nucleus finder (no AI, for testing)",
+    "task": "inflammation",
     "adapter": "classic",
     "mpp": 0.5,
     "classes": ["nucleus"],
@@ -64,6 +69,7 @@ class ModelSpec:
     colors: dict = field(default_factory=dict)
     # True for a model too slow for a live demonstration run (about a minute per mm²)
     slow: bool = False
+    task: str = DEFAULT_TASK
 
     def public(self) -> dict:
         """The fields the browser needs."""
@@ -71,6 +77,7 @@ class ModelSpec:
             "id": self.id, "name": self.name, "mpp": self.mpp, "classes": list(self.classes),
             "target_classes": list(self.target_classes), "description": self.description,
             "available": self.available, "error": self.error, "colors": self.colors, "slow": self.slow,
+            "task": self.task,
         }
 
 
@@ -114,6 +121,7 @@ def _spec(model_id: str, card: dict, folder: Path | None) -> ModelSpec:
         weights=weights, description=description, available=available,
         error="" if available else f"weights file {weights} not found in models/{model_id}/",
         colors=card.get("colors", {}), slow=bool(card.get("slow", False)),
+        task=str(card.get("task", DEFAULT_TASK)),
     )
 
 
