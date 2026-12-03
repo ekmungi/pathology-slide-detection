@@ -89,3 +89,40 @@ def test_exported_model_card_states_the_training_decoding_rule(tmp_path):
     folder = evaluation.export_model(models.build_model(pretrained=False), tmp_path / "model", "run-001")
     card = json.loads((folder / "model.json").read_text())
     assert card["threshold_logit"] == 0.0 and card["min_distance"] == 3
+
+
+def test_above_per_class_applies_each_class_its_own_threshold():
+    centres = [np.vstack([cells([(10, 10)], LYMPHOCYTE), cells([(50, 50)], PLASMA)])]
+    scores = [np.array([0.2, 0.2], dtype=np.float32)]
+    limits = [0.0] * len(conic.CLASSES)
+    limits[PLASMA] = 0.5
+    kept = tune_decode.above_per_class(centres, scores, limits)
+    assert kept[0][:, 2].tolist() == [LYMPHOCYTE]
+
+
+def sweep_rows(per_threshold):
+    """Returns sweep rows at spacing 3 where every class has the given (F1, count ratio) at each threshold."""
+    rows = []
+    for threshold, (f1, count_ratio) in per_threshold.items():
+        row = {"threshold_logit": threshold, "min_distance": 3}
+        for name in conic.CLASSES:
+            row[f"{name}_f1"], row[f"{name}_ratio"] = f1, count_ratio
+        rows.append(row)
+    return rows
+
+
+def test_class_thresholds_prefer_a_count_close_to_the_truth_over_a_slightly_better_f1():
+    rows = sweep_rows({-0.5: (0.74, 1.30), 0.0: (0.72, 1.02), 0.5: (0.70, 0.80)})
+    assert set(tune_decode.class_thresholds(rows, 3).values()) == {0.0}
+
+
+def test_class_thresholds_fall_back_to_the_best_f1_when_no_count_comes_close():
+    rows = sweep_rows({-2.0: (0.53, 0.84), 0.0: (0.51, 0.65)})
+    assert set(tune_decode.class_thresholds(rows, 3).values()) == {-2.0}
+
+
+def test_tuned_card_with_class_thresholds_names_them_in_the_rule():
+    tuned = tune_decode.tuned_card({"name": "run-001"}, {"threshold_logit": -0.5, "min_distance": 3}, "x",
+                                   per_class={"lymphocyte": 0.0, "plasma": -0.25})
+    assert tuned["class_threshold_logit"] == {"lymphocyte": 0.0, "plasma": -0.25}
+    assert "class_threshold_logit" in tuned["output"] and tuned["threshold_logit"] == -0.5

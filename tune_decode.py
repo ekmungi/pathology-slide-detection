@@ -2,8 +2,10 @@
 
 The model's centre maps are computed once per patch. For each peak spacing the peaks above the lowest threshold are
 kept with their logits, so each higher threshold only filters them, and a sweep of a hundred settings takes minutes.
-The setting with the best four-class mean F1 is written, with a copy of the weights, into a new model folder whose
-model.json carries threshold_logit and min_distance; the original model folder is left as it was.
+The setting with the best four-class mean F1 sets the peak spacing and a shared threshold; at that spacing each class
+then gets its own threshold, chosen so that its cell count comes within 10% of the labelled count where it can. Both
+are written, with a copy of the weights, into a new model folder whose model.json carries threshold_logit,
+class_threshold_logit and min_distance; the original model folder is left as it was.
 
 Choosing the threshold on the development split, which already chose the best epoch, makes its score run a little
 higher than the held-out test split would give.
@@ -33,11 +35,21 @@ DISTANCES = (1, 2, 3, 4)  # pixels between peaks, max-pool windows of 3, 5, 7 an
 DEFAULT = {"threshold_logit": 0.0, "min_distance": decode.MIN_DISTANCE}  # the rule training scored its runs with
 DENSE_SHARE = 0.25  # the most crowded quarter of patches, by labelled cells, stands for dense tissue
 SOURCE = ("exp-002", "run-001")  # the trained model the viewer loads
+RATIO_TOLERANCE = 0.1  # a per-class threshold aims at a cell count within 10% of the labelled count
 
 
 def above(centres, scores, threshold):
     """Returns, for each image, the centres whose peak logit is above `threshold`."""
     return [c[s > threshold] for c, s in zip(centres, scores)]
+
+
+def above_per_class(centres, scores, thresholds):
+    """Returns, for each image, the centres whose peak logit is above their own class's threshold.
+
+    `thresholds` holds one logit per class index, in the order of conic.CLASSES.
+    """
+    limits = np.asarray(thresholds, dtype=np.float32)
+    return [c[s > limits[c[:, 2].astype(int)]] for c, s in zip(centres, scores)]
 
 
 def ratio(predicted, true):
@@ -74,33 +86,44 @@ def choose_best(rows):
     return max(rows, key=lambda row: row["mean_f1_target"])
 
 
-def per_class_best(rows, min_distance):
-    """Returns {class: (best threshold, its F1)} over the rows with this spacing, for the four target classes."""
+def class_thresholds(rows, min_distance, tolerance=RATIO_TOLERANCE):
+    """Returns {class: threshold logit} for one peak spacing, chosen so that each class is counted about right.
+
+    Per class, the threshold with the best F1 among those whose cell count is within `tolerance` of the labelled
+    count; when no threshold comes that close, the class is limited by its recall, and the best-F1 threshold is kept.
+    """
     chosen = [row for row in rows if row["min_distance"] == min_distance]
-    best = {}
-    for name in conic.TARGET_CLASSES:
-        top = max(chosen, key=lambda row: row[f"{name}_f1"])
-        best[name] = (top["threshold_logit"], top[f"{name}_f1"])
-    return best
+    picked = {}
+    for name in conic.CLASSES:
+        close = [row for row in chosen if abs(row[f"{name}_ratio"] - 1.0) <= tolerance]  # NaN is never close
+        picked[name] = max(close or chosen, key=lambda row: row[f"{name}_f1"])["threshold_logit"]
+    return picked
 
 
-def tuned_card(card, setting, source):
-    """Returns a copy of model.json's dict with the tuned threshold and spacing; the original dict is not changed."""
+def tuned_card(card, setting, source, per_class=None):
+    """Returns a copy of model.json's dict with the tuned decoding rule; the original dict is not changed.
+
+    `setting` gives the shared threshold_logit and min_distance; `per_class`, when given, maps each class to its own
+    threshold logit, which an application uses in place of the shared one.
+    """
     threshold, spacing = float(setting["threshold_logit"]), int(setting["min_distance"])
-    probability = 1.0 / (1.0 + np.exp(-threshold))
-    return {**card, "threshold_logit": threshold, "min_distance": spacing,
-            "output": f"centre maps; detections are peaks with a logit above {threshold:g} (probability "
-                      f"{probability:.2f}) at least {spacing} pixels apart",
-            "decode_tuned_on": "development split", "source_model": source}
+    rule = f"a logit above {threshold:g} (probability {1.0 / (1.0 + np.exp(-threshold)):.2f})"
+    tuned = {**card, "threshold_logit": threshold, "min_distance": spacing,
+             "decode_tuned_on": "development split", "source_model": source}
+    if per_class:
+        tuned["class_threshold_logit"] = {name: float(value) for name, value in per_class.items()}
+        rule = "a logit above the threshold of their class in class_threshold_logit"
+    tuned["output"] = f"centre maps; detections are peaks with {rule}, at least {spacing} pixels apart"
+    return tuned
 
 
-def write_model_folder(source, target, setting, label):
+def write_model_folder(source, target, setting, label, per_class=None):
     """Copies weights.pt from `source` into `target` and writes the tuned model.json there; returns `target`."""
     source, target = Path(source), Path(target)
     target.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source / "weights.pt", target / "weights.pt")
     card = json.loads((source / "model.json").read_text())
-    (target / "model.json").write_text(json.dumps(tuned_card(card, setting, label), indent=2))
+    (target / "model.json").write_text(json.dumps(tuned_card(card, setting, label, per_class), indent=2))
     return target
 
 
@@ -141,7 +164,9 @@ def sweep(true_list, found, thresholds=THRESHOLDS):
 
 def summary_line(row):
     """Returns one printable line: the setting, the mean F1s, the count ratios and per class F1, precision, recall."""
-    head = (f"logit {row['threshold_logit']:+5.2f} window {row['window']} | F1 4-class {row['mean_f1_target']:.3f} "
+    threshold = row["threshold_logit"]
+    threshold = f"{threshold:+5.2f}" if isinstance(threshold, float) else threshold
+    head = (f"logit {threshold} window {row['window']} | F1 4-class {row['mean_f1_target']:.3f} "
             f"6-class {row['mean_f1_all']:.3f} | ratio all {row['ratio_all']:.2f} dense {row['ratio_dense']:.2f}")
     cells = [f"{n[:4]} {row[n + '_f1']:.3f}/{row[n + '_precision']:.2f}/{row[n + '_recall']:.2f}/{row[n + '_ratio']:.2f}"
              for n in conic.TARGET_CLASSES]
@@ -175,17 +200,23 @@ def main(argv=None):
     best = choose_best(rows)
     default = next(r for r in rows if r["threshold_logit"] == DEFAULT["threshold_logit"]
                    and r["min_distance"] == DEFAULT["min_distance"])
+    spacing = best["min_distance"]
+    per_class = class_thresholds(rows, spacing)
+    limits = [per_class[name] for name in conic.CLASSES]
+    per_class_row = setting_row(true_list, above_per_class(*found[spacing], limits), "per class", spacing)
     out.mkdir(parents=True, exist_ok=True)
     (out / "sweep.json").write_text(json.dumps(evaluation.to_jsonable(rows), indent=1))
     label = str(source.relative_to(root)) if source.is_relative_to(root) else str(source)
-    write_model_folder(source, out / "model", best, label)
+    write_model_folder(source, out / "model", best, label, per_class)
     metrics = {"source_model": label, "patches": len(images), "default": default, "best": best,
-               "per_class_best": per_class_best(rows, best["min_distance"]), "seconds": round(time.time() - started, 1)}
+               "class_threshold_logit": per_class, "per_class": per_class_row,
+               "seconds": round(time.time() - started, 1)}
     (out / "metrics.json").write_text(json.dumps(evaluation.to_jsonable(metrics), indent=2))
     for row in rows:
         print(summary_line(row))
     print("default:", summary_line(default))
     print("best:   ", summary_line(best))
+    print("classes:", summary_line(per_class_row), per_class)
     return metrics
 
 
