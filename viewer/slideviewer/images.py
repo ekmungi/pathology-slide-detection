@@ -79,6 +79,11 @@ class ImageSource:
         mpp, assumed = _resolution(path, slide)
         return cls(slide, mpp, assumed)
 
+    @classmethod
+    def from_array(cls, pixels: np.ndarray, mpp: float) -> ImageSource:
+        """Open an RGB array held in memory, such as a labelled tile, at a known resolution."""
+        return cls(openslide.ImageSlide(Image.fromarray(np.ascontiguousarray(pixels))), mpp, False)
+
     @property
     def dz_levels(self) -> int:
         """Number of Deep Zoom levels; the last one is full resolution."""

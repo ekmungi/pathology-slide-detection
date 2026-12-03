@@ -12,6 +12,7 @@ from pathlib import Path
 import uvicorn
 
 from slideviewer.adapters import list_models
+from slideviewer.labelled import LabelledTiles
 from slideviewer.server import LOADED_MODELS, create_app
 
 REPO = Path(__file__).resolve().parent.parent
@@ -37,6 +38,8 @@ def main() -> None:
     parser.add_argument("--device", default="auto", help="auto, cuda or cpu")
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser tab")
     parser.add_argument("--no-warm", action="store_true", help="do not load the first models at start-up")
+    parser.add_argument("--conic", type=Path, default=None,
+                        help="folder of the CoNIC release (default: the training code's data folder)")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -52,7 +55,10 @@ def main() -> None:
     url = f"http://127.0.0.1:{args.port}"
     if not args.no_browser:
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
-    app = create_app(args.data, args.models, device, warm=warm)
+    labelled = LabelledTiles.find(args.conic)
+    logging.getLogger("slideviewer").info(
+        "labelled tiles: %s", "%d shown" % len(labelled.split) if labelled else "not found (ground truth is off)")
+    app = create_app(args.data, args.models, device, warm=warm, labelled=labelled)
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 

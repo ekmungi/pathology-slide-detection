@@ -73,6 +73,15 @@ class CentreMapUNet:
         """Return cells in region pixels for an RGB region at the model's µm per pixel."""
         return detect_in_patches(region, self._batch, patch=self._patch, margin=MARGIN, batch_size=BATCH, cancel=cancel)
 
+    @property
+    def patch_size(self) -> int:
+        """The tile size the network takes in one pass."""
+        return self._patch
+
+    def detect_tiles(self, tiles: np.ndarray) -> list[list[dict]]:
+        """Cells of whole tiles of patch_size, one pass each, as the training evaluation decodes them."""
+        return [cells for start in range(0, len(tiles), BATCH) for cells in self._batch(np.asarray(tiles[start : start + BATCH]))]
+
     def _batch(self, patches: np.ndarray) -> list[list[dict]]:
         """Run one batch at full precision, as the training code scores, and decode each patch."""
         torch = self._torch
