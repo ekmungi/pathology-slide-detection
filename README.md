@@ -44,6 +44,16 @@ The project uses public datasets only. Several of them are licensed for non-comm
 research, so this repository is for research and learning and holds no data, model weights
 or images. Each dataset's licence is recorded before the dataset is used.
 
+| Used here | Licence | Note |
+|---|---|---|
+| Lizard and CoNIC 2022 data | CC BY-NC-SA 4.0 | Non-commercial research only; anything derived is shared under the same terms. Downloaded at run time, never stored here |
+| ResNet-34 encoder code (torchvision) | BSD 3-Clause | |
+| ImageNet-pretrained ResNet-34 weights (torchvision) | Research use | Trained on ImageNet, whose terms allow non-commercial research only. Downloaded at run time |
+| `tests/reference_tiatoolbox.py` | BSD 3-Clause | A copy of TIAToolbox's pairing function, kept with its notice, used only to test the scoring |
+
+Trained model weights are kept in the artifacts folder, outside this repository, and fall under
+the data's CC BY-NC-SA 4.0 terms.
+
 ## The first detector: inflammatory cells in CoNIC
 
 The first model finds and classifies nuclei in the CoNIC 2022 patches (4,981 patches of 256 x 256

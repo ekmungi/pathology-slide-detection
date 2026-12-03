@@ -78,3 +78,28 @@ def test_spec_values_become_defaults_and_unknown_keys_are_refused(tmp_path):
     spec.write_text("[train]\nepochz = 7\n")
     with pytest.raises(SystemExit):
         train.parse_args(["--spec", str(spec)])
+
+
+def test_a_finished_run_is_not_trained_again(tmp_path):
+    images, centres, names = synthetic_patches()
+    first = train.run(tiny_args(tmp_path, "--max-steps", "2", "--epochs", "1"), images, centres, names,
+                      list(range(8)), [0], say=lambda m: None)
+    lines = []
+    again = train.run(tiny_args(tmp_path, "--max-steps", "4", "--epochs", "1"), images, centres, names,
+                      list(range(8)), [0], say=lines.append)
+    assert again["steps"] == first["steps"] == 2
+    assert "already finished" in lines[0]
+
+
+def test_the_loss_scale_survives_a_checkpoint(tmp_path):
+    import callbacks
+    model = torch.nn.Linear(2, 1)
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
+    scaler = torch.amp.GradScaler("cpu", init_scale=1024.0)
+    scaler.scale(torch.tensor(1.0))  # the scale exists only once the scaler has been used
+    scaler.update(512.0)  # as if overflows had halved the scale
+    path = callbacks.CheckpointCallback(tmp_path, every=1, keep=1, scaler=scaler).save(trainer.TrainState(1, 0, 1),
+                                                                                      model, optimizer)
+    restored = torch.amp.GradScaler("cpu")
+    callbacks.CheckpointCallback.load(path, model, optimizer, torch.device("cpu"), restored)
+    assert restored.get_scale() == 512.0

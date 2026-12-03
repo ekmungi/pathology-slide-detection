@@ -55,7 +55,7 @@ def epoch_positions(n_items, weights, seed, epoch):
 
 
 def fit(model, optimizer, train_set, loss_fn, epochs, batch_size, device, seed=0, state=None, callbacks=(),
-        weights=None, base_lr=1e-3, score_fn=None, score_every=1, max_steps=0, num_workers=0, amp=False):
+        weights=None, base_lr=1e-3, score_fn=None, score_every=1, max_steps=0, num_workers=0, amp=False, scaler=None):
     """Trains model up to `epochs` epochs, from `state` when resuming; returns (history, final state, stopped_early).
 
     Args:
@@ -64,13 +64,14 @@ def fit(model, optimizer, train_set, loss_fn, epochs, batch_size, device, seed=0
         score_fn: maps the model to a dict of development scores; called every `score_every` epochs and at the end.
         max_steps: stop after this global step (0 = no limit); used by smoke tests.
         amp: use mixed precision on a CUDA device, which roughly doubles the speed on a T4.
+        scaler: the GradScaler to use, so the caller can checkpoint it; made here when None.
     """
     # 1. Start from the given state, or from step 0
     state = state or TrainState()
     steps_per_epoch = len(train_set) // batch_size
     total_steps = steps_per_epoch * epochs
     use_amp = amp and device.type == "cuda"
-    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+    scaler = scaler if scaler is not None else torch.amp.GradScaler("cuda", enabled=use_amp)
     history = {"step_loss": [], "epochs": []}
     stopped_early = False
     while state.epoch < epochs and not stopped_early:

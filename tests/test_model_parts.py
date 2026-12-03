@@ -57,7 +57,34 @@ def test_rare_class_patches_get_more_weight():
     common = np.array([[5.0, 5.0, 1.0]] * 10)                  # ten epithelial nuclei
     rare = np.array([[5.0, 5.0, 1.0]] * 9 + [[9.0, 9.0, 0.0]])  # nine epithelial and one neutrophil
     weights = sampler.patch_weights([common, common, common, rare, np.zeros((0, 3))])
-    assert weights[3] > weights[0] > 0 and weights[4] == sampler.FLOOR
+    assert weights[3] > weights[0] > weights[4] > 0
+
+
+def test_an_empty_patch_gets_the_floor_share_of_the_mean_weight():
+    one = np.array([[5.0, 5.0, 0.0]])                           # one neutrophil
+    weights = sampler.patch_weights([one, one, one, one, np.zeros((0, 3))])
+    # Each of the four patches has raw weight r and the mean is 0.8 r, so each gets log(1 + 1.25); the empty patch
+    # would get 0, so the mean before the floor is 4 log(2.25) / 5 and the floor is a tenth of that.
+    assert weights[0] == pytest.approx(np.log1p(1.25))
+    assert weights[4] == pytest.approx(sampler.FLOOR_SHARE * 4 * np.log1p(1.25) / 5)
+
+
+def test_peaks_are_found_on_logits_so_saturated_maps_give_one_peak_per_nucleus():
+    class Saturated(torch.nn.Module):
+        """Returns logits of 30 on a 5 x 5 square and -30 elsewhere: the sigmoid of 30 is exactly 1.0 in float32."""
+        def forward(self, x):
+            out = torch.full((x.shape[0], 6, x.shape[2], x.shape[3]), -30.0)
+            out[:, 2, 10:15, 10:15] = 30.0
+            out[:, 2, 12, 12] = 31.0  # the centre is the largest logit, as a trained model's would be
+            return out
+    centres = decode.predict_centres(Saturated(), torch.zeros(2, 3, 32, 32), torch.device("cpu"))
+    assert [len(c) for c in centres] == [1, 1]
+    assert centres[0][0].tolist() == [12.0, 12.0, 2.0]
+
+
+def test_logit_is_the_inverse_of_the_sigmoid():
+    assert decode.logit(0.5) == 0.0
+    assert torch.sigmoid(torch.tensor(decode.logit(0.8))).item() == pytest.approx(0.8)
 
 
 def test_epoch_order_repeats_for_seed_and_epoch():

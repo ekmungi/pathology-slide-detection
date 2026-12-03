@@ -134,7 +134,7 @@ def load_data(args, say):
     centres = [None] * len(names)  # test patches keep None, so nothing can score them by mistake
     for i, c in zip(used, found):
         centres[i] = c
-    images = np.asarray(images)  # read the images into memory once; the labels are no longer needed
+    images = np.array(images)  # copy the images (about 1 GB) out of the memory-mapped file into memory once
     say(f"data: {len(train_pos)} training and {len(dev_pos)} development patches, centres in {time.time() - started:.0f}s")
     return images, centres, names, train_pos, dev_pos
 
@@ -145,12 +145,17 @@ def run(args, images, centres, names, train_pos, dev_pos, say=print):
     # 1. Make the run folder, a seeded model and the optimizer
     root = Path(args.artifact_root) if args.artifact_root else paths.artifact_root()
     run_dir = paths.run_dir(args.exp, args.run_id, root)
+    if (run_dir / "DONE").is_file():
+        # A finished run is never trained again by accident: relaunching it would retrain the tail and overwrite its scores
+        say(f"{args.exp}/{args.run_id} has already finished; delete its DONE file to train it again")
+        return json.loads((run_dir / "metrics.json").read_text())
     checkpoint_dir = run_dir / "checkpoints"
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     set_seeds(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = models.build_model(args.model, len(conic.CLASSES), args.pretrained).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    scaler = torch.amp.GradScaler("cuda", enabled=args.amp and device.type == "cuda")
     # 2. Files that describe the run are written on the first attempt only
     runlib.write_once(run_dir / "config.json", dict(vars(args)))
     runlib.write_once(run_dir / "env.json", runlib.environment_info(
@@ -158,9 +163,9 @@ def run(args, images, centres, names, train_pos, dev_pos, say=print):
     runlib.write_once(run_dir / "git.txt", runlib.read_code_version(paths.project_root()))
     # 3. Resume from the newest checkpoint when there is one, and record the attempt
     state, resume_from = trainer.TrainState(), runlib.latest_checkpoint(checkpoint_dir)
-    checkpoints = callbacks.CheckpointCallback(checkpoint_dir, args.checkpoint_every, args.keep_checkpoints)
+    checkpoints = callbacks.CheckpointCallback(checkpoint_dir, args.checkpoint_every, args.keep_checkpoints, scaler)
     if resume_from is not None:
-        state = callbacks.CheckpointCallback.load(resume_from, model, optimizer, device)
+        state = callbacks.CheckpointCallback.load(resume_from, model, optimizer, device, scaler)
         checkpoints.last = resume_from.name
         say(f"resumed from {resume_from.name} at step {state.step}")
     heartbeat = callbacks.HeartbeatCallback(run_dir / "heartbeat.json", args.heartbeat_every_s, lambda: checkpoints.last)
@@ -175,7 +180,7 @@ def run(args, images, centres, names, train_pos, dev_pos, say=print):
     history, state, stopped_early = trainer.fit(
         model, optimizer, train_set, losses.centre_loss, args.epochs, args.batch_size, device, args.seed, state,
         [checkpoints, heartbeat, ScoreLog(say, run_dir)], weights, args.lr, score, args.score_every, args.max_steps,
-        args.num_workers, args.amp)
+        args.num_workers, args.amp, scaler)
     # 5. Score the best model (or the last, if no epoch was scored) with bootstrap intervals; export it; write DONE
     if (run_dir / "best.pt").is_file():
         model.load_state_dict(torch.load(run_dir / "best.pt", map_location=device, weights_only=True))

@@ -3,7 +3,8 @@
 KongNet takes detections from the peaks of each class's centre map, with a value above 0.5 and at least 3 pixels
 between peaks on CoNIC, and needs no watershed step (section 3.6 of arXiv:2510.23559v2).
 
-Reads: a torch tensor of probabilities (B, C, H, W), the threshold and the minimum distance between peaks.
+Reads: a torch tensor of maps (B, C, H, W), probabilities or logits, the threshold on the same scale and the
+minimum distance between peaks.
 Writes or returns: one (N, 3) numpy array per image, rows (y, x, class index), and the matching scores.
 Used by: train.py (development scores), export and tests/test_decode.py.
 """
@@ -41,6 +42,13 @@ def predict_centres(model, images, device, batch_size=32, threshold=THRESHOLD, m
     centres = []
     for start in range(0, len(images), batch_size):
         batch = images[start:start + batch_size].to(device)
-        prob = torch.sigmoid(model(batch).float())
-        centres.extend(find_peaks(prob, threshold, min_distance)[0])
+        # Peaks are found on the logits: the sigmoid is monotonic, so the peaks are the same, but it rounds every logit
+        # above about 16.7 to exactly 1.0 in float32, and the plateaus that makes would each count as many peaks.
+        logits = model(batch).float()
+        centres.extend(find_peaks(logits, logit(threshold), min_distance)[0])
     return centres
+
+
+def logit(p):
+    """Returns log(p / (1 - p)), the logit whose sigmoid is the probability p; logit(0.5) is 0."""
+    return float(np.log(p / (1.0 - p)))

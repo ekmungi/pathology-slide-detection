@@ -18,9 +18,11 @@ from trainer import Callback, TrainState
 class CheckpointCallback(Callback):
     """Saves a checkpoint every `every` steps into run_dir, keeping only the newest `keep`."""
 
-    def __init__(self, run_dir, every=100, keep=2):
-        """Takes the run folder, the number of steps between checkpoints and how many checkpoints to keep."""
+    def __init__(self, run_dir, every=100, keep=2, scaler=None):
+        """Takes the run folder, the number of steps between checkpoints, how many checkpoints to keep and, for
+        mixed-precision training, the GradScaler whose loss scale must survive a resume."""
         self.run_dir = run_dir
+        self.scaler = scaler
         self.every = every
         self.keep = keep
         self.last = None  # file name of the newest checkpoint written by this object
@@ -39,6 +41,7 @@ class CheckpointCallback(Callback):
             "model": model.state_dict(), "optimizer": optimizer.state_dict(),
             "step": state.step, "epoch": state.epoch, "batch_in_epoch": state.batch_in_epoch,
             "python_rng": random.getstate(), "torch_rng": torch.get_rng_state(),
+            "scaler": self.scaler.state_dict() if self.scaler is not None else {},
         }, tmp)
         # 2. Rename it into place in one move, so a crash mid-write never leaves a half-written checkpoint
         tmp.replace(path)
@@ -48,8 +51,8 @@ class CheckpointCallback(Callback):
         return path
 
     @staticmethod
-    def load(path, model, optimizer, device):
-        """Restores model, optimizer and random-number state from a checkpoint and returns its TrainState.
+    def load(path, model, optimizer, device, scaler=None):
+        """Restores model, optimizer, random-number and loss-scale state from a checkpoint and returns its TrainState.
 
         weights_only=True refuses to unpickle arbitrary objects, so a tampered checkpoint cannot run code.
         """
@@ -58,6 +61,8 @@ class CheckpointCallback(Callback):
         optimizer.load_state_dict(saved["optimizer"])
         random.setstate(saved["python_rng"])
         torch.set_rng_state(saved["torch_rng"].cpu())  # the random state must live on the CPU, whatever the device
+        if scaler is not None and saved.get("scaler"):
+            scaler.load_state_dict(saved["scaler"])  # else the scale restarts high and the first steps after a resume overflow
         return TrainState(saved["step"], saved["epoch"], saved["batch_in_epoch"])
 
 
