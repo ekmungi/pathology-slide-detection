@@ -6,6 +6,7 @@ viewer and regions for a model come from the same code for both kinds of image.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -60,7 +61,10 @@ class ImageSource:
         self._slide = slide
         self._zoom = DeepZoomGenerator(slide, tile_size=TILE_SIZE, overlap=TILE_OVERLAP, limit_bounds=False)
         # ImageSlide wraps a Pillow image, which is not safe to read from two threads at once.
-        self._lock = threading.Lock()
+        # OpenSlide itself is thread-safe, so slides need no lock and tiles keep flowing while a
+        # large region is read for a run.
+        is_picture = isinstance(slide, openslide.ImageSlide)
+        self._lock = threading.Lock() if is_picture else contextlib.nullcontext()
         self.width, self.height = slide.dimensions
         self.mpp = mpp
         self.mpp_assumed = mpp_assumed

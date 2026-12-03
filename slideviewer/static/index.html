@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<!-- The single page of the demonstration viewer: toolbar, tiled slide viewer, and results panel. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Cell counter · research prototype</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Cell counter <span class="tag">research prototype</span></h1>
+    <label>Image <select id="image"></select></label>
+    <label>Model <select id="model"></select></label>
+    <button id="select" title="Drag on the slide to select a region (or hold Shift and drag)">Select region</button>
+    <button id="visible" title="Clear the selection and use what is on screen">Use visible area</button>
+    <button id="run" class="primary" title="Run the model on the region">Run</button>
+  </header>
+  <main>
+    <div id="viewer"><canvas id="dots"></canvas></div>
+    <aside>
+      <section id="status" class="muted">Choose a region, then press Run.</section>
+      <table id="counts">
+        <thead><tr><th></th><th>Class</th><th class="num">Count</th><th class="num">per mm²</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <section id="summary" class="muted"></section>
+      <section id="error"></section>
+      <section id="about" class="muted small"></section>
+      <footer class="small muted">Research prototype for demonstration. Not validated for diagnostic or regulated use.</footer>
+    </aside>
+  </main>
+  <script src="/static/vendor/openseadragon.min.js"></script>
+  <script src="/static/classes.js"></script>
+  <script src="/static/dots.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
