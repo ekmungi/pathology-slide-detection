@@ -129,14 +129,17 @@ def test_start_up_warms_the_default_line_up():
 
     from slideviewer.__main__ import models_to_warm
 
-    def spec(model_id, adapter="centre_map_unet", available=True, slow=False):
-        return SimpleNamespace(id=model_id, adapter=adapter, available=available, slow=slow)
+    def spec(model_id, adapter="centre_map_unet", available=True, slow=False, task="inflammation"):
+        return SimpleNamespace(id=model_id, adapter=adapter, available=available, slow=slow, task=task)
 
     listed = [spec("exp-003-run-001"), spec("exp-002-run-001"), spec("kongnet-conic", "kongnet"),
               spec("hovernet-pannuke", "hovernet", slow=True), spec("classic", "classic")]
     assert models_to_warm(listed) == ("exp-003-run-001", "kongnet-conic", "hovernet-pannuke")  # the default line-up
     assert models_to_warm(listed[:2]) == ("exp-003-run-001", "exp-002-run-001")  # no community model: our next one
     assert models_to_warm(listed[4:]) == ()  # the classical finder is never warmed
+    # A model of another task is not part of the inflammation line-up, so it neither warms nor displaces one
+    plaques = spec("plaques-exp-001-run-001", "detector.py:Detector", task="viral-plaques")
+    assert models_to_warm([*listed[:3], plaques, *listed[3:]]) == ("exp-003-run-001", "kongnet-conic", "hovernet-pannuke")
 
 
 def test_classic_finds_dark_nuclei():

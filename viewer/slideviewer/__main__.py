@@ -11,7 +11,7 @@ from pathlib import Path
 
 import uvicorn
 
-from slideviewer.adapters import list_models
+from slideviewer.adapters import DEFAULT_TASK, list_models
 from slideviewer.labelled import LabelledTiles
 from slideviewer.server import LOADED_MODELS, create_app
 
@@ -37,8 +37,9 @@ def models_to_warm(specs) -> tuple[str, ...]:
 
     That is the default line-up of the split view. When there is no community model, our next
     model takes its place. The classical finder is never warmed, and at most LOADED_MODELS are.
+    Only the default task's models are warmed, so another task's model never takes a place in the line-up.
     """
-    usable = [s for s in specs if s.available and s.id != "classic"]
+    usable = [s for s in specs if s.available and s.id != "classic" and s.task == DEFAULT_TASK]
     own = [s.id for s in usable if s.adapter == OWN_ADAPTER and not s.slow]
     others = [s.id for s in sorted((s for s in usable if s.adapter != OWN_ADAPTER), key=lambda s: s.slow)]
     picked = own[:1] + others
