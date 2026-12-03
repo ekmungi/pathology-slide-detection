@@ -51,6 +51,7 @@ or images. Each dataset's licence is recorded before the dataset is used.
 | Used here | Licence | Note |
 |---|---|---|
 | Lizard and CoNIC 2022 data | CC BY-NC-SA 4.0 | Non-commercial research only; anything derived is shared under the same terms. Downloaded at run time, never stored here |
+| VACVPlaque (De et al., Scientific Data 2025; doi 10.14278/rodare.3003) | CC BY 4.0 | Attribution required. Downloaded at run time from RODARE and checked by MD5, never stored here |
 | ResNet-34 encoder code (torchvision) | BSD 3-Clause | |
 | ImageNet-pretrained ResNet-34 weights (torchvision) | Research use | Trained on ImageNet, whose terms allow non-commercial research only. Downloaded at run time |
 | `tests/reference_tiatoolbox.py` | BSD 3-Clause | A copy of TIAToolbox's pairing function, kept with its notice, used only to test the scoring |
@@ -107,6 +108,53 @@ The first run downloads the CoNIC release (CC BY-NC-SA 4.0) to a cache folder ou
 repository. Run outputs go to an artifacts folder outside the repository: metrics, checkpoints,
 the best model and a `DONE` marker. A run started again with the same run id resumes from its
 newest checkpoint.
+
+## The second detector: viral plaques in VACVPlaque
+
+The second model finds and counts plaques in VACVPlaque, 211 phone photographs (3264 x 2448
+pixels) of vaccinia-virus plaque assays in 6-well plates, with an outline for every plaque and every
+well. A plaque is a clear patch where the virus has killed the cell layer; counting them gives the
+virus titre.
+
+**Scoring.** The headline score is the dataset paper's: per photo, AP(τ) = TP / (TP + FP + FN),
+where a predicted outline matches a true one one-to-one when their intersection over union is at
+least τ, averaged over photos. The paper's best plaque model, StarDist, scores 0.730 at τ = 0.1 and
+0.538 at τ = 0.5. Two further scores describe counting: the per-well count error (mean absolute
+error, ratio and correlation, with the true wells), and centre precision, recall and F1, where a
+predicted centre counts when it lies within 10 photo pixels of a true plaque's centre.
+
+**Splits.** The paper's 21 test photos are the held-out test. The paper's other photos include
+several pairs taken of the same plate seconds apart, some across its holdouts, so photos of one
+plate are grouped (by shooting time and per-well counts) and a plate never reaches two splits:
+98 training photos, 36 development photos (the paper's validation photos), and 56 photos left out
+because they show a test or development plate. The split is committed in `plaques/split.tsv` and
+checked against its fingerprint on every run. The test photos are read once, by `plaques/report.py`.
+
+**Model.** The rung-1 U-Net with three output maps: plaque centres (small disks, as for nuclei),
+plaque area and well area. It sees each photo at half size, trained on 512-pixel crops with flips,
+quarter turns and brightness, contrast and gamma jitter. Plaques are the peaks of the centre map;
+each plaque's outline is the part of the area map nearest to its peak; wells are the large patches
+of the well map. The peak threshold and spacing are chosen on the development photos.
+
+| File | What it does |
+|---|---|
+| `plaques/vacv.py` | Downloads and checks the release, reads a photo and prepares it at the working scale |
+| `plaques/splits.py`, `plaques/make_split.py`, `plaques/split.tsv` | The plate-grouped split and its fingerprint |
+| `plaques/patches.py` | Training crops and their targets |
+| `plaques/detector.py` | The network and its decoding; copied into the model folder as the viewer's adapter |
+| `plaques/metrics.py`, `plaques/evaluate.py` | The paper's AP and IoU_R, centre F1 and per-well count errors |
+| `plaques/train.py`, `plaques/export.py` | The training run (started through `train.py`) and the model folder for the viewer |
+| `plaques/report.py` | Scores a model folder once on the held-out test photos, at half and at full resolution |
+| `plaques/export_cases.py` | Copies photos into a viewer task folder with their true plaque centres and case files |
+
+```
+python train.py --spec specs/plaques-exp-001_centre-area-unet.toml --exp plaques/exp-001 --run-id run-001
+python -m plaques.report --model <artifacts>/plaques/exp-001/run-001/model
+python -m plaques.export_cases --split test --out viewer/data/viral-plaques
+```
+
+The model folder declares `"task": "viral-plaques"`, `"units": "pixels"` and `"count_label":
+"plaques"`, so the viewer lists it under the plaque task and shows counts without areas.
 
 ## Status
 

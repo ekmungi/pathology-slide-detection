@@ -38,6 +38,8 @@ tune = true
 [budget]
 hardware = "T4"   # never a TPU, the code needs CUDA
 max_hours = 1.0   # the smoke test measures the speed; epochs shrink if the run would not fit
+# Override 2026-12-03 22:08: epochs took 38 s, not the 31 s of the smoke test, so the run needs about 1.3 hours of
+# machine time in all; Anant approved letting run-001 finish, within the 4 compute units.
 max_compute_units = 4
 max_retries = 2
 
