@@ -44,6 +44,79 @@ The project uses public datasets only. Several of them are licensed for non-comm
 research, so this repository is for research and learning and holds no data, model weights
 or images. Each dataset's licence is recorded before the dataset is used.
 
+## Running the viewer
+
+The viewer is a small web app that runs on your own computer. A Python server reads the slide
+tile by tile and runs the model; the browser shows the slide with OpenSeadragon.
+
+1. Install [uv](https://docs.astral.sh/uv/), then, in this folder:
+
+   ```powershell
+   uv sync
+   ```
+
+   For the deep-learning models, which need PyTorch and a graphics card, add the extra:
+
+   ```powershell
+   uv sync --extra gpu
+   ```
+
+2. Put slides (`.svs`, `.ndpi`, `.tif` and the other OpenSlide formats) or ordinary pictures
+   (`.png`, `.jpg`) in the `data/` folder. A picture carries no resolution, so the viewer assumes
+   0.5 µm per pixel; a file `<picture>.json` holding `{"mpp": 0.25}` overrides it.
+3. Put each model in its own folder under `models/` (see below).
+4. Start it:
+
+   ```powershell
+   uv run python -m slideviewer
+   ```
+
+   A browser tab opens at `http://127.0.0.1:8000`. Choose an image and a model, press
+   **Select region** and drag a rectangle (or hold Shift and drag), or use the visible area, then
+   press **Run**. Each cell is marked by a dot coloured by class, and the panel shows the count per
+   class and per mm². Pressing **Run** again cancels the run in progress.
+
+The `data/` and `models/` folders are ignored by git, so no image or weights file is committed.
+
+### Models
+
+A built-in classical nucleus finder (no training, one class) is always available, so the viewer
+can be tried without any weights. The community models appear in the list once their weights are
+in place:
+
+| Model | Folder and file | Source |
+|---|---|---|
+| KongNet trained on CoNIC (lymphocyte, plasma cell, neutrophil, eosinophil, epithelial, connective) | `models/kongnet-conic/KongNet_CoNIC_1.pth` | Hugging Face, `TIACentre/KongNet_pretrained_weights` |
+| HoVer-Net trained on PanNuke (one inflammatory class for all immune cells) | `models/hovernet-pannuke/hovernet_fast-pannuke.pth` | Hugging Face, `TIACentre/TIAToolbox_pretrained_weights` |
+
+Both sets of weights are licensed CC BY-NC-SA 4.0, for non-commercial research only.
+
+A newly trained model plugs in without changing the viewer's code. Its folder holds the weights,
+a `detector.py` and a `model.json`:
+
+```json
+{
+  "name": "Our inflammatory-cell detector",
+  "adapter": "detector.py:Detector",
+  "mpp": 0.5,
+  "classes": ["lymphocyte", "plasma", "neutrophil", "eosinophil"],
+  "target_classes": ["lymphocyte", "plasma", "neutrophil", "eosinophil"]
+}
+```
+
+`detector.py` defines a class with `load(folder, device)` and `detect(region)`. The region is an
+RGB array at the model's µm per pixel, and `detect` returns one dictionary per cell:
+`{"x": ..., "y": ..., "cls": ..., "score": ...}`, with the centre in region pixels.
+`slideviewer.tiling.detect_in_patches` cuts a large region into patches for a model that takes a
+fixed patch size.
+
+### Tests
+
+```powershell
+uv run pytest -q
+uv run pytest -q -m slow   # the community adapters with untrained networks, a few minutes
+```
+
 ## Status
 
-Early research stage. No code yet.
+Early research stage. The viewer runs; the detector is being trained.

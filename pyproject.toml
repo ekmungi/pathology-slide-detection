@@ -50,3 +50,5 @@ packages = ["slideviewer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not slow'"
+markers = ["slow: runs a large network on the processor; minutes, not seconds"]
