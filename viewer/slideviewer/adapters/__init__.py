@@ -99,11 +99,14 @@ def _spec(model_id: str, card: dict, folder: Path | None) -> ModelSpec:
     name, description = card.get("name", model_id), card.get("description", "")
     if card["adapter"] == "centre_map_unet":
         # A folder exported by the training code names itself by its run id and has no description
-        name = card.get("display_name", f"Our detector ({name})")
+        tuned = bool(card.get("class_threshold_logit"))  # the decoding rule was tuned after training
+        name = card.get("display_name", f"Our detector ({name}{', thresholds tuned per class' if tuned else ''})")
         epoch = f", best epoch {card['best_epoch']}" if "best_epoch" in card else ""
+        threshold = (" Each cell type has its own detection threshold, tuned on the "
+                     f"{card.get('decode_tuned_on', 'development split')} so that its count comes out right.") if tuned else ""
         description = description or (
             "The project's own detector: a U-Net with a ResNet-34 encoder that predicts one centre map per class, "
-            f"trained on the CoNIC training split{epoch}. Research use only."
+            f"trained on the CoNIC training split{epoch}.{threshold} Research use only."
         )
     return ModelSpec(
         id=model_id, name=name, adapter=card["adapter"], mpp=float(card["mpp"]),
@@ -137,7 +140,8 @@ def list_models(models_dir: Path | None) -> list[ModelSpec]:
         """The project's own models first, then community models, slow ones, and the classical finder last."""
         return spec.id == "classic", spec.slow, (CARDS_DIR / f"{spec.id}.json").is_file()
 
-    return sorted(specs.values(), key=rank)
+    newest_first = sorted(specs.values(), key=lambda spec: spec.id, reverse=True)  # exp-003 before exp-002
+    return sorted(newest_first, key=rank)  # a stable sort keeps that order within each group
 
 
 def _adapter_class(spec: ModelSpec) -> type:

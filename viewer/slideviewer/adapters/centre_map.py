@@ -2,8 +2,11 @@
 
 The folder holds weights.pt, the state dict of the ResNet-34 U-Net, and a model.json with the
 architecture name, the classes, the µm per pixel and the patch size. A cell is a pixel of a class's
-centre map that is the largest value within 3 pixels and above probability 0.5. That is the rule the
-training code scores its runs with, so the viewer counts what the evaluation counted. Like the
+centre map that is the largest value within min_distance pixels (3) and above its class's logit
+threshold (0, probability 0.5). A tuned model.json sets both: class_threshold_logit gives a class its
+own threshold, threshold_logit covers the classes it leaves out, and a folder without them decodes
+as before. That is the rule the training code scores its runs with, so the viewer counts what the
+evaluation counted. Like the
 training code, it compares logits rather than probabilities: in float32 the sigmoid rounds every
 logit above about 16.7 to exactly 1.0, and the flat top that makes would turn one nucleus into
 several peaks.
@@ -22,8 +25,8 @@ from slideviewer.tiling import detect_in_patches
 
 ARCHITECTURES = ("unet_resnet34",)
 WEIGHTS = "weights.pt"
-THRESHOLD_LOGIT = 0.0  # logit of probability 0.5, the training code's detection threshold
-MIN_DISTANCE = 3  # pixels between peaks, as in the training code's decoding
+THRESHOLD_LOGIT = 0.0  # logit of probability 0.5: the threshold when model.json gives none
+MIN_DISTANCE = 3  # pixels between peaks when model.json gives none, as in the training code
 MARGIN = 16  # predictions near a patch edge see too little tissue, so neighbours overlap there
 BATCH = 16
 MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)  # ImageNet normalisation, as in training
@@ -55,6 +58,7 @@ class CentreMapUNet:
         self._patch = int(card.get("patch_size", 256))
         if self._patch % 32 or self._patch <= 2 * MARGIN:
             raise ValueError(f"patch_size {self._patch} must be a multiple of 32 and larger than {2 * MARGIN}")
+        self._min_distance, self._thresholds = decoding_rule(card, self.classes)
         model = UNetResNet34(n_classes=len(self.classes))
         # weights_only=True refuses pickled code, so a tampered weights file cannot run anything.
         state = torch.load(folder / WEIGHTS, map_location="cpu", weights_only=True)
@@ -74,6 +78,11 @@ class CentreMapUNet:
         return detect_in_patches(region, self._batch, patch=self._patch, margin=MARGIN, batch_size=BATCH, cancel=cancel)
 
     @property
+    def decoding(self) -> dict:
+        """The peak rule in use: {"min_distance": pixels, "thresholds": {class: logit}}."""
+        return {"min_distance": self._min_distance, "thresholds": dict(zip(self.classes, self._thresholds))}
+
+    @property
     def patch_size(self) -> int:
         """The tile size the network takes in one pass."""
         return self._patch
@@ -88,13 +97,31 @@ class CentreMapUNet:
         normalised = (patches.astype(np.float32) / 255.0 - MEAN) / STD
         images = torch.from_numpy(normalised).permute(0, 3, 1, 2).to(self._device)
         with torch.inference_mode():
-            return find_peaks(self._model(images).float(), self.classes)
+            return find_peaks(self._model(images).float(), self.classes, self._min_distance, self._thresholds)
 
 
-def find_peaks(logits, classes: Sequence[str]) -> list[list[dict]]:
+def decoding_rule(card: dict, classes: Sequence[str]) -> tuple[int, list[float]]:
+    """The peak spacing and one logit threshold per class, from model.json or the defaults.
+
+    Raises ValueError for a spacing below 1 or a threshold named for a class the model lacks,
+    which is most likely a misspelling that would otherwise be ignored without a word.
+    """
+    min_distance = int(card.get("min_distance", MIN_DISTANCE))
+    if min_distance < 1:
+        raise ValueError(f"min_distance must be at least 1 pixel, not {min_distance}")
+    fallback = float(card.get("threshold_logit", THRESHOLD_LOGIT))
+    per_class = card.get("class_threshold_logit") or {}
+    unknown = sorted(set(per_class) - set(classes))
+    if unknown:
+        raise ValueError(f"class_threshold_logit names classes the model does not have: {', '.join(unknown)}")
+    return min_distance, [float(per_class.get(name, fallback)) for name in classes]
+
+
+def find_peaks(logits, classes: Sequence[str], min_distance: int = MIN_DISTANCE,
+               thresholds: float | Sequence[float] = THRESHOLD_LOGIT) -> list[list[dict]]:
     """Return the cells of each image in logits (B, C, H, W) by the training code's rule.
 
-    Each class is decoded separately: a cell is the largest logit within MIN_DISTANCE pixels and
-    above THRESHOLD_LOGIT, scored by its sigmoid.
+    Each class is decoded separately: a cell is the largest logit within min_distance pixels and
+    above its class's threshold (one number, or one per class), scored by its sigmoid.
     """
-    return local_peaks(logits, classes, MIN_DISTANCE, THRESHOLD_LOGIT)
+    return local_peaks(logits, classes, min_distance, thresholds)
