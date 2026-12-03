@@ -60,6 +60,7 @@ async function loadLists() {
 }
 
 async function openImage(id) {
+  forgetRun();
   clearResults();
   clearSelection();
   state.image = await api(`/api/images/${id}`);
@@ -161,6 +162,12 @@ function clampToImage(r) {
   return { x, y, w: Math.max(1, Math.min(r.w - (x - r.x), state.image.width - x)), h: Math.max(1, Math.min(r.h - (y - r.y), state.image.height - y)) };
 }
 
+/** Make any run still in progress stale, so its result is not drawn over a new image or model. */
+function forgetRun() {
+  state.runSeq++;
+  setStatus("Choose a region, then press Run.");
+}
+
 function clearResults() {
   state.result = null;
   dots.clear();
@@ -216,7 +223,7 @@ function tableRow(name, look, count, area, isTarget) {
 // ---- Wiring ---------------------------------------------------------------------------------
 
 $("image").addEventListener("change", (e) => openImage(e.target.value).catch((err) => setError(err.message)));
-$("model").addEventListener("change", () => { showAbout(); clearResults(); });
+$("model").addEventListener("change", () => { showAbout(); forgetRun(); clearResults(); });
 $("select").addEventListener("click", () => setDrawing(!state.drawing));
 $("visible").addEventListener("click", () => { clearSelection(); setDrawing(false); });
 $("run").addEventListener("click", run);
