@@ -9,14 +9,8 @@ import pytest
 # Slow on a processor (a large untrained network): run with  uv run pytest -m slow
 pytestmark = pytest.mark.slow
 
-torch = pytest.importorskip("torch")
-pytest.importorskip("tiatoolbox")
-
-from tiatoolbox.models.architecture.hovernet import HoVerNet  # noqa: E402
-from tiatoolbox.models.architecture.kongnet import KongNet  # noqa: E402
-
-from slideviewer.adapters.hovernet import HoVerNetDetector  # noqa: E402
-from slideviewer.adapters.kongnet import ARCHITECTURE, KongNetDetector  # noqa: E402
+from slideviewer.adapters.hovernet import HoVerNetDetector
+from slideviewer.adapters.kongnet import ARCHITECTURE, KongNetDetector
 
 
 def tissue(size=300, seed=0):
@@ -32,6 +26,10 @@ def check_cells(cells, classes, size):
 
 
 def test_kongnet_adapter_runs_untrained():
+    # Imported here so the default (fast) test run never loads PyTorch.
+    torch = pytest.importorskip("torch")
+    from tiatoolbox.models.architecture.kongnet import KongNet
+
     detector = KongNetDetector()
     detector._torch, detector._device = torch, "cpu"
     detector._model = KongNet(**ARCHITECTURE).eval()
@@ -39,6 +37,9 @@ def test_kongnet_adapter_runs_untrained():
 
 
 def test_hovernet_adapter_runs_untrained():
+    torch = pytest.importorskip("torch")
+    from tiatoolbox.models.architecture.hovernet import HoVerNet
+
     detector = HoVerNetDetector()
     detector._torch, detector._device, detector._net = torch, "cpu", HoVerNet
     detector._model = HoVerNet(num_types=6, mode="fast").eval()
