@@ -146,9 +146,14 @@ def run(args, images, centres, names, train_pos, dev_pos, say=print):
     root = Path(args.artifact_root) if args.artifact_root else paths.artifact_root()
     run_dir = paths.run_dir(args.exp, args.run_id, root)
     if (run_dir / "DONE").is_file():
-        # A finished run is never trained again by accident: relaunching it would retrain the tail and overwrite its scores
-        say(f"{args.exp}/{args.run_id} has already finished; delete its DONE file to train it again")
-        return json.loads((run_dir / "metrics.json").read_text())
+        # A finished run is never trained again by accident: relaunching it would retrain the tail and overwrite its
+        # scores. A run stopped by --max-steps may continue when the new limit is higher (or 0, no limit).
+        previous = json.loads((run_dir / "metrics.json").read_text())
+        if not (previous.get("stopped_early") and (args.max_steps == 0 or args.max_steps > previous["steps"])):
+            say(f"{args.exp}/{args.run_id} has already finished; delete its DONE file to train it again")
+            return previous
+        say(f"continuing {args.exp}/{args.run_id}, stopped at step {previous['steps']}")
+        (run_dir / "DONE").unlink()
     checkpoint_dir = run_dir / "checkpoints"
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     set_seeds(args.seed)

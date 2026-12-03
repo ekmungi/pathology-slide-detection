@@ -85,10 +85,21 @@ def test_a_finished_run_is_not_trained_again(tmp_path):
     first = train.run(tiny_args(tmp_path, "--max-steps", "2", "--epochs", "1"), images, centres, names,
                       list(range(8)), [0], say=lambda m: None)
     lines = []
-    again = train.run(tiny_args(tmp_path, "--max-steps", "4", "--epochs", "1"), images, centres, names,
+    again = train.run(tiny_args(tmp_path, "--max-steps", "2", "--epochs", "1"), images, centres, names,
                       list(range(8)), [0], say=lines.append)
     assert again["steps"] == first["steps"] == 2
     assert "already finished" in lines[0]
+
+
+def test_a_run_stopped_by_max_steps_continues_with_a_higher_limit(tmp_path):
+    images, centres, names = synthetic_patches()
+    train.run(tiny_args(tmp_path, "--max-steps", "2", "--epochs", "1"), images, centres, names,
+              list(range(8)), [0], say=lambda m: None)
+    lines = []
+    more = train.run(tiny_args(tmp_path, "--max-steps", "4", "--epochs", "1"), images, centres, names,
+                     list(range(8)), [0], say=lines.append)
+    assert more["steps"] == 4 and more["resumed_from"] == runlib.checkpoint_path("x", 2).name
+    assert lines[0].startswith("continuing")
 
 
 def test_the_loss_scale_survives_a_checkpoint(tmp_path):
