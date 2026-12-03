@@ -11,7 +11,7 @@ per-well counts differ by less than 8%. Rule (b) also joins replicate plates of 
 
 Reads: per-photo records (name, official holdout, sorted per-well counts) and the committed plaques/split.tsv.
 Writes or returns: group lists, the assignment {name: split}, and the split file with its fingerprint.
-Used by: plaques/make_split.py, plaques/train.py, plaques/evaluate.py and tests/test_plaques_data.py.
+Used by: plaques/make_split.py, plaques/train.py, plaques/evaluate.py and tests/test_plaques.py.
 """
 import hashlib
 import re

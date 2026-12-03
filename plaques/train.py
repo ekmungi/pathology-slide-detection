@@ -13,7 +13,7 @@ Reads: the command line, the specification named by --spec (its [train] values a
 photos through plaques/vacv.py and the committed split through plaques/splits.py.
 Writes or returns: the run folder's files listed above; exit code 0 when the run finished.
 Used by: train.py (python train.py --exp plaques/exp-001 --run-id run-001 --spec specs/plaques-exp-001_centre-area-unet.toml)
-and tests/test_plaques_train.py.
+and tests/test_plaques.py.
 """
 import argparse
 import json

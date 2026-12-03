@@ -7,7 +7,7 @@ of the RODARE record; nothing is kept in Drive.
 
 Reads: the RODARE record's three zips (downloaded when missing), the unpacked images/, plaque_masks/ and well_masks/.
 Writes or returns: the unpacked folders under the work data folder, and per photo a dict of working-scale arrays.
-Used by: plaques/train.py, plaques/evaluate.py, plaques/make_split.py and tests/test_plaques_data.py.
+Used by: plaques/train.py, plaques/evaluate.py, plaques/make_split.py and tests/test_plaques.py.
 """
 import hashlib
 import urllib.request

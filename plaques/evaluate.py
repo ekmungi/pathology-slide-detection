@@ -6,7 +6,7 @@ numbers describe what the viewer will show. The centre-matching radius is given 
 Reads: a network, prepared photo dicts (plaques/vacv.py) and the decoding settings.
 Writes or returns: a flat {name: number} dict such as dev_ap_0.5; tune_decoding returns the chosen settings.
 Used by: plaques/train.py (development scores and the decoding choice), plaques/report.py and
-tests/test_plaques_train.py.
+tests/test_plaques.py.
 """
 import itertools
 

@@ -8,7 +8,7 @@ number of pairs with IoU >= tau and then their IoU.
 
 Reads: integer label images (0 = background) of true and predicted plaques and wells, and (y, x) centre arrays.
 Writes or returns: plain numbers and dicts.
-Used by: plaques/evaluate.py and tests/test_plaques_metrics.py.
+Used by: plaques/evaluate.py and tests/test_plaques.py.
 """
 import numpy as np
 from scipy.optimize import linear_sum_assignment

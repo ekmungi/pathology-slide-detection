@@ -6,7 +6,7 @@ chosen on the development split, and the run's development scores.
 
 Reads: the model's state dict, the run name, the decoding settings and extra fields from the caller.
 Writes or returns: the folder (weights.pt, detector.py, model.json), returned as a Path.
-Used by: plaques/train.py and tests/test_plaques_train.py.
+Used by: plaques/train.py and tests/test_plaques.py.
 """
 import json
 import shutil

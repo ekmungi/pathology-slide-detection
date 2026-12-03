@@ -8,7 +8,7 @@ lights; the paper's own tests vary gamma between 0.5 and 2.
 
 Reads: the prepared photo dicts of plaques/vacv.py (image, plaque_area, well_area, centres).
 Writes or returns: (image tensor (3, S, S), target tensor (3, S, S)) per item; plaque_loss returns a scalar.
-Used by: plaques/train.py and tests/test_plaques_data.py.
+Used by: plaques/train.py and tests/test_plaques.py.
 """
 import numpy as np
 import torch

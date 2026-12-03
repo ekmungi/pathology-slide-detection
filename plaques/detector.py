@@ -11,7 +11,7 @@ its decoding functions too, so the viewer counts exactly what the evaluation sco
 Reads: in a model folder, model.json (the decoding settings) and weights.pt; a region as an RGB uint8 array.
 Writes or returns: detect() returns one dict per object, {"x", "y", "cls", "score", "r", "well"}, in region pixels.
 Used by: the viewer (exported model folders), plaques/evaluate.py, plaques/vacv.py (resize_rgb), plaques/export.py and
-tests/test_plaques_detector.py.
+tests/test_plaques.py.
 """
 import json
 import math
