@@ -12,6 +12,7 @@ const state = {
   tasks: [], task: null, images: [], image: null, models: {}, layout: 4, selection: null, drawing: false,
   runSeq: 0, running: 0, group: null, splitTiles: 0, leader: null, counted: null, cancelling: false, busyTimer: null,
   cases: new Map(), // image id -> the case's view when it was left (cases.js)
+  taskSeq: 0, imageSeq: 0, // which click on a task or an image is the latest; an older one's answer is dropped
 };
 
 /** GET or POST JSON; throws an Error carrying the server's message on failure. */
@@ -78,31 +79,62 @@ function applyProtocol() {
   if (protocol.panes) setLayout(protocol.panes);
 }
 
+/**
+ * Open a task: list its images and open the last one seen, or the first. Nothing changes until the
+ * list arrives, so a list that fails leaves the open task as it was, and only the latest click counts.
+ */
 async function openTask(id) {
-  keepCase();
-  forgetRuns();
-  state.task = id;
-  state.image = null; // the case just kept is not kept again under the new task's choices
-  localStorage.setItem(REMEMBER.task, id);
+  const seq = ++state.taskSeq;
   panel.showTasks(state.tasks, id);
-  state.images = await api(`/api/images?task=${encodeURIComponent(id)}`);
+  let images;
+  try {
+    images = await api(`/api/images?task=${encodeURIComponent(id)}`);
+  } catch (error) {
+    if (seq === state.taskSeq) panel.showTasks(state.tasks, state.task);
+    throw error;
+  }
+  if (seq !== state.taskSeq) return; // a later click on another task won
+  state.task = id;
+  state.images = images;
+  localStorage.setItem(REMEMBER.task, id);
   setProtocolColors(taskProtocol().colors);
   const models = taskModels();
   panel.showColors(unique([...models.flatMap((m) => m.classes), "lymphocyte", "plasma", "neutrophil", "eosinophil", "epithelial", "connective"]));
   const last = localStorage.getItem(REMEMBER.image);
-  panel.showImages(state.images, null);
-  if (!state.images.length) { applyProtocol(); fillPaneChoices(); setNotice(""); return; }
-  await openImage(state.images.some((i) => i.id === last) ? last : state.images[0].id);
+  panel.showImages(images, null);
+  if (!images.length) { closeCase(); return; }
+  await openImage(images.some((i) => i.id === last) ? last : images[0].id);
 }
 
-/** Open a case: as it was left when it was open before, otherwise as the task's protocol says. */
-async function openImage(id) {
+/** Show no image, for a task that has none yet; the case on screen is kept first. */
+function closeCase() {
   keepCase();
   forgetRuns();
   clearSelection();
+  state.counted = null;
+  state.image = null;
+  panes.forEach((p) => p.close());
+  applyProtocol();
+  fillPaneChoices();
+  setNotice("");
+  updateHint();
+}
+
+/**
+ * Open a case: as it was left when it was open before, otherwise as the task's protocol says. The
+ * case on screen stays as it is until the new image's details arrive, and only the latest click counts,
+ * so a double click or two quick clicks never keep a half-cleared case or open the wrong image.
+ */
+async function openImage(id) {
+  const seq = ++state.imageSeq;
+  const image = await api(`/api/images/${encodeURIComponent(id)}`);
+  if (seq !== state.imageSeq) return; // a later click on another image won
+  keepCase();
+  forgetRuns(); // also drops the results of runs started while the details were on their way
+  clearSelection();
   setError("");
   state.counted = null;
-  state.image = await api(`/api/images/${encodeURIComponent(id)}`);
+  state.image = image;
   localStorage.setItem(REMEMBER.image, id);
   panel.markImage(id);
   const saved = state.cases.get(id);

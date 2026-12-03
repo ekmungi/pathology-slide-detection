@@ -24,8 +24,11 @@ function caseView() {
 
 /** Keep the open case's view, so that going back to the case shows it as it was left. */
 function keepCase() {
-  const view = caseView();
-  if (!view) return;
+  const current = caseView();
+  if (!current) return;
+  const before = state.cases.get(current.image);
+  // A case left before its picture finished opening has no view of its own: keep the one it had.
+  const view = current.view || !before ? current : { ...current, view: before.view };
   state.cases.delete(view.image); // set again below, so the Map's order is the order of use
   state.cases.set(view.image, view);
   while (state.cases.size > MAX_CASES) state.cases.delete(state.cases.keys().next().value);

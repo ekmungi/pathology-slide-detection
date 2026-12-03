@@ -85,6 +85,9 @@ function scorePooled(pane) {
   });
 }
 
+/** True when two regions in image pixels are the same rectangle. */
+const sameRegion = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+
 /** Count the drawn region, or what is on screen, with every shown pane. */
 function countAll() {
   if (state.running) { cancelRuns(); return; }
@@ -129,8 +132,11 @@ panes.forEach(wirePane);
 document.querySelectorAll("#layout button").forEach((b) => b.addEventListener("click", () => {
   const before = state.layout;
   setLayout(Number(b.dataset.count));
-  // Panes that come into view count the region the others counted, so all panes stay comparable.
-  if (state.counted) panes.slice(before, state.layout).forEach((p) => (p.shown === TRUTH ? (p.region = state.counted, p.render()) : runPane(p, state.counted)));
+  // Panes that come into view count the region the others counted, so all panes stay comparable;
+  // a pane that already holds results for that region keeps them instead of running again.
+  if (state.counted) panes.slice(before, state.layout).forEach((p) => {
+    if (p.shown === TRUTH) { p.region = state.counted; p.render(); } else if (!(p.result && sameRegion(p.region, state.counted))) runPane(p, state.counted);
+  });
 }));
 $("select").addEventListener("click", () => setDrawing(!state.drawing));
 $("visible").addEventListener("click", () => { forgetRuns(); clearCounts(); clearSelection(); setDrawing(false); setNotice(""); });

@@ -12,6 +12,7 @@ function fillSelect(select, options) {
     const option = make("option", "", o.text);
     option.value = o.value;
     option.disabled = !!o.disabled;
+    if (o.title) option.title = o.title;
     return option;
   }));
 }
@@ -92,7 +93,7 @@ class Pane {
     this.models = models;
     fillSelect(this.select, [
       { value: TRUTH, text: labelled ? "Pathologists' marks" : "Pathologists' marks (none here)", disabled: !labelled },
-      ...models.map((m) => ({ value: m.id, text: modelLabel(m), disabled: !m.available })),
+      ...models.map((m) => ({ value: m.id, text: modelLabel(m), disabled: !m.available, title: m.description })),
     ]);
     this.shown = this.wanted === TRUTH && !labelled ? standIn : this.wanted;
     this.select.value = this.shown;
@@ -106,6 +107,7 @@ class Pane {
   open(image, view = null) {
     this.image = image;
     this.region = null;
+    this.token = null; // a run still going for the image before no longer lands here
     this.clear();
     if (this.opened === image.id) {
       if (view) this.showView(view);
@@ -116,6 +118,22 @@ class Pane {
     // The check matters when images are switched quickly: only this image's opening takes the view.
     if (view) this.viewer.addOnceHandler("open", () => { if (this.opened === image.id) this.showView(view); });
     this.viewer.open(`/dz/${encodeURIComponent(image.id)}.dzi`);
+  }
+
+  /** Show no image and no results, for a task that has no images yet. */
+  close() {
+    this.image = null;
+    this.opened = null;
+    this.region = null;
+    this.token = null;
+    this.result = null;
+    this.pooled = null;
+    this.pending = false;
+    this.setState("");
+    this.seen.hidden = true;
+    this.card.hidden = true;
+    this.dots.clear();
+    this.viewer.close();
   }
 
   /** Move straight to a zoom and centre, in viewport coordinates. */
@@ -170,6 +188,9 @@ class Pane {
   /** Draw the marks and fill the card for what the pane holds. */
   render() {
     if (!this.image) return;
+    const model = this.model;
+    // Hovering over the list shows what the model is: its training, its classes, its licence.
+    this.select.title = model ? model.description || model.name : "The cells the pathologists marked";
     this.showSeen();
     if (this.shown === TRUTH) this.renderTruth();
     else if (this.result) this.renderResult();
@@ -235,6 +256,7 @@ class Pane {
         make("p", "muted small", `${rule} ${number(missed)} rings and ${number(wrong)} dots have no partner.`),
         make("p", "note small", r.truth_note),
         this.pooledPart(model),
+        make("p", "muted small", model.description || ""),
       ]);
   }
 
@@ -250,7 +272,8 @@ class Pane {
     const where = this.region ? "in the region" : "on the whole picture";
     this.fillCard(number(total), headlineNoun(targets, total, model.count_label),
       pixels ? where : `in ${areaText(r.area_mm2)}, ${number(Math.round(total / r.area_mm2))} per mm²`,
-      [table, make("p", "muted small", `${number(r.cells.length)} ${model.count_label ? "found" : "nuclei"} in all.`), this.pooledPart(model)]);
+      [table, make("p", "muted small", `${number(r.cells.length)} ${model.count_label ? "found" : "nuclei"} in all.`), this.pooledPart(model),
+        make("p", "muted small", model.description || "")]);
   }
 
   /**
