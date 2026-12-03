@@ -20,6 +20,7 @@ dependencies = [
 # community model architectures). Installed with: uv sync --extra gpu
 gpu = [
     "torch>=2.5",
+    "torchvision>=0.20",  # the ResNet-34 encoder of the project's own detector
     "tiatoolbox>=2.1",
 ]
 

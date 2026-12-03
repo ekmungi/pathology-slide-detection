@@ -1,8 +1,8 @@
 """The model adapter: every model, community or our own, loads and runs the same way.
 
 A model is a folder under models/ with a model.json and its weights. model.json names an
-adapter: a built-in one ("classic", "kongnet", "hovernet") or a Python file in the folder
-("detector.py:Detector"). The adapter's class has load(folder, device) and detect(region),
+adapter: a built-in one ("classic", "kongnet", "hovernet", or "centre_map_unet" for a folder
+written by the project's own training code) or a Python file in the folder ("detector.py:Detector"). The adapter's class has load(folder, device) and detect(region),
 where region is an RGB array at the model's µm per pixel and each returned cell is
 {"x", "y", "cls", "score"} in region pixels.
 """
@@ -25,7 +25,12 @@ BUILTIN_ADAPTERS = {
     "classic": "slideviewer.adapters.classic:ClassicNuclei",
     "kongnet": "slideviewer.adapters.kongnet:KongNetDetector",
     "hovernet": "slideviewer.adapters.hovernet:HoVerNetDetector",
+    "centre_map_unet": "slideviewer.adapters.centre_map:CentreMapUNet",
 }
+
+# The weights file a built-in adapter reads when model.json does not name one, so that a folder
+# missing its weights is listed as unavailable instead of failing when it is run.
+DEFAULT_WEIGHTS = {"centre_map_unet": "weights.pt"}
 
 # Cards for the community models: they appear in the model list and become available once
 # their weights are downloaded into models/<id>/.
@@ -69,7 +74,7 @@ class ModelSpec:
 
 def _spec(model_id: str, card: dict, folder: Path | None) -> ModelSpec:
     """Build a spec from a model.json dictionary. Raises KeyError or ValueError when it is invalid."""
-    weights = card.get("weights")
+    weights = card.get("weights", DEFAULT_WEIGHTS.get(card.get("adapter")))
     available = weights is None or (folder is not None and (folder / weights).is_file())
     classes = tuple(card["classes"])
     return ModelSpec(

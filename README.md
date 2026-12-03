@@ -91,8 +91,13 @@ in place:
 
 Both sets of weights are licensed CC BY-NC-SA 4.0, for non-commercial research only.
 
-A newly trained model plugs in without changing the viewer's code. Its folder holds the weights,
-a `detector.py` and a `model.json`:
+A model trained by this project's training code plugs in as it is: copy the `model/` folder the
+training run writes (`weights.pt` and a `model.json` whose adapter is `centre_map_unet`) to
+`models/<name>/`. The viewer rebuilds the ResNet-34 U-Net, loads the weights and decodes the
+centre maps with the training code's own rule, so it counts what the evaluation counted.
+
+Any other model plugs in without changing the viewer's code. Its folder holds the weights, a
+`detector.py` and a `model.json`:
 
 ```json
 {
@@ -109,6 +114,18 @@ RGB array at the model's µm per pixel, and `detect` returns one dictionary per 
 `{"x": ..., "y": ..., "cls": ..., "score": ...}`, with the centre in region pixels.
 `slideviewer.tiling.detect_in_patches` cuts a large region into patches for a model that takes a
 fixed patch size.
+
+### Speed
+
+On one 1 × 1 mm region of a colon slide, with an RTX 2080 Ti, a run after the first takes about
+10 seconds with KongNet and about 66 seconds with HoVer-Net, which works at twice the
+resolution. The first run after starting adds about 30 seconds (KongNet) or 100 seconds
+(HoVer-Net) to load the model. On a processor without a graphics card, KongNet needs about
+20 seconds for 0.25 × 0.25 mm. `scripts/benchmark.py` measures this on your own slide:
+
+```powershell
+uv run python scripts/benchmark.py data/<slide> --x 20000 --y 15000 --mm 1.0
+```
 
 ### Tests
 
