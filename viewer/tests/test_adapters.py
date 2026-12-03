@@ -83,6 +83,34 @@ def test_model_files_outside_the_folder_are_refused(tmp_path):
             load_detector(specs[name], device="cpu")
 
 
+def test_tuned_run_is_named_as_tuned_and_listed_before_older_runs(tmp_path):
+    card = {"name": "exp-002/run-001", "adapter": "centre_map_unet", "architecture": "unet_resnet34",
+            "classes": ["lymphocyte", "plasma"], "mpp": 0.5, "best_epoch": 45}
+    for folder, extra in (("exp-002-run-001", {}), ("exp-003-run-001", {"class_threshold_logit": {"plasma": -0.5}})):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "model.json").write_text(json.dumps({**card, **extra}))
+    own = [m for m in list_models(tmp_path) if m.adapter == "centre_map_unet"]
+    assert [m.id for m in own] == ["exp-003-run-001", "exp-002-run-001"]  # the newest run is the default
+    assert own[0].name == "Our detector (exp-002/run-001, thresholds tuned per class)"
+    assert own[1].name == "Our detector (exp-002/run-001)"
+    assert "own detection threshold" in own[0].description and "own detection threshold" not in own[1].description
+
+
+def test_start_up_warms_our_first_model_and_the_first_community_model():
+    from types import SimpleNamespace
+
+    from slideviewer.__main__ import models_to_warm
+
+    def spec(model_id, adapter="centre_map_unet", available=True, slow=False):
+        return SimpleNamespace(id=model_id, adapter=adapter, available=available, slow=slow)
+
+    listed = [spec("exp-003-run-001"), spec("exp-002-run-001"), spec("kongnet-conic", "kongnet"),
+              spec("hovernet-pannuke", "hovernet", slow=True), spec("classic", "classic")]
+    assert models_to_warm(listed) == ("exp-003-run-001", "kongnet-conic")  # the pair a demonstration compares
+    assert models_to_warm(listed[:2]) == ("exp-003-run-001", "exp-002-run-001")  # no community model: the next one
+    assert models_to_warm(listed[3:]) == ()  # slow and classical models are never warmed
+
+
 def test_classic_finds_dark_nuclei():
     centres = grid_centres()
     detector = load_detector({s.id: s for s in list_models(None)}["classic"], device="cpu")

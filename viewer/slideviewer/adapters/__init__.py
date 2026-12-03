@@ -62,13 +62,15 @@ class ModelSpec:
     available: bool = True
     error: str = ""
     colors: dict = field(default_factory=dict)
+    # True for a model too slow for a live demonstration run (about a minute per mm²)
+    slow: bool = False
 
     def public(self) -> dict:
         """The fields the browser needs."""
         return {
             "id": self.id, "name": self.name, "mpp": self.mpp, "classes": list(self.classes),
             "target_classes": list(self.target_classes), "description": self.description,
-            "available": self.available, "error": self.error, "colors": self.colors,
+            "available": self.available, "error": self.error, "colors": self.colors, "slow": self.slow,
         }
 
 
@@ -94,17 +96,29 @@ def _spec(model_id: str, card: dict, folder: Path | None) -> ModelSpec:
             _inside(folder, weights)
     available = weights is None or (folder is not None and (folder / weights).is_file())
     classes = tuple(card["classes"])
+    name, description = card.get("name", model_id), card.get("description", "")
+    if card["adapter"] == "centre_map_unet":
+        # A folder exported by the training code names itself by its run id and has no description
+        tuned = bool(card.get("class_threshold_logit"))  # the decoding rule was tuned after training
+        name = card.get("display_name", f"Our detector ({name}{', thresholds tuned per class' if tuned else ''})")
+        epoch = f", best epoch {card['best_epoch']}" if "best_epoch" in card else ""
+        threshold = (" Each cell type has its own detection threshold, tuned on the "
+                     f"{card.get('decode_tuned_on', 'development split')} so that its count comes out right.") if tuned else ""
+        description = description or (
+            "The project's own detector: a U-Net with a ResNet-34 encoder that predicts one centre map per class, "
+            f"trained on the CoNIC training split{epoch}.{threshold} Research use only."
+        )
     return ModelSpec(
-        id=model_id, name=card.get("name", model_id), adapter=card["adapter"], mpp=float(card["mpp"]),
+        id=model_id, name=name, adapter=card["adapter"], mpp=float(card["mpp"]),
         classes=classes, target_classes=tuple(card.get("target_classes", classes)), folder=folder,
-        weights=weights, description=card.get("description", ""), available=available,
+        weights=weights, description=description, available=available,
         error="" if available else f"weights file {weights} not found in models/{model_id}/",
-        colors=card.get("colors", {}),
+        colors=card.get("colors", {}), slow=bool(card.get("slow", False)),
     )
 
 
 def list_models(models_dir: Path | None) -> list[ModelSpec]:
-    """Return the built-in model, the community cards and every folder under models_dir."""
+    """Return every folder under models_dir, the community cards and the built-in model, in display order."""
     specs = {"classic": _spec("classic", CLASSIC, None)}
     for card_path in sorted(CARDS_DIR.glob("*.json")):
         model_id = card_path.stem
@@ -121,7 +135,13 @@ def list_models(models_dir: Path | None) -> list[ModelSpec]:
                     id=folder.name, name=folder.name, adapter="", mpp=0.5, classes=(), target_classes=(),
                     folder=folder, available=False, error=f"model.json is not valid: {error}",
                 )
-    return list(specs.values())
+
+    def rank(spec: ModelSpec) -> tuple[bool, bool, bool]:
+        """The project's own models first, then community models, slow ones, and the classical finder last."""
+        return spec.id == "classic", spec.slow, (CARDS_DIR / f"{spec.id}.json").is_file()
+
+    newest_first = sorted(specs.values(), key=lambda spec: spec.id, reverse=True)  # exp-003 before exp-002
+    return sorted(newest_first, key=rank)  # a stable sort keeps that order within each group
 
 
 def _adapter_class(spec: ModelSpec) -> type:

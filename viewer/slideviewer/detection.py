@@ -8,8 +8,8 @@ from collections.abc import Callable
 from slideviewer.adapters import accepts_cancel
 from slideviewer.images import ImageSource
 
-# About 4,096 x 4,096 pixels at the model's resolution (2 x 2 mm at 0.5 µm per pixel), which
-# keeps a run near the ten seconds the demonstration allows on an RTX 2080 Ti.
+# About 4,096 x 4,096 pixels at the model's resolution (2 x 2 mm at 0.5 µm per pixel). KongNet
+# takes about 5 s per mm² on an RTX 2080 Ti, so the largest region takes about 20 s.
 MAX_PIXELS = 4096 * 4096
 
 # Pixels of tissue read around the region at the model's resolution, so that cells on the
@@ -42,20 +42,26 @@ def detect_region(
     x0, y0 = max(0, int(x)), max(0, int(y))
     x1, y1 = min(source.width, int(x + w)), min(source.height, int(y + h))
     if x1 <= x0 or y1 <= y0:
-        raise ValueError("the selected region lies outside the image")
+        raise ValueError("The selected region lies outside the image. Select a region on the tissue.")
 
     factor = detector.mpp / source.mpp
     model_pixels = (x1 - x0) / factor * (y1 - y0) / factor
     if model_pixels > max_pixels:
         side_mm = (max_pixels**0.5) * detector.mpp / 1000
-        raise RegionTooLarge(f"region too large: select at most about {side_mm:.1f} x {side_mm:.1f} mm")
+        raise RegionTooLarge(f"This region is too large for one run. Select at most about {side_mm:.1f} × {side_mm:.1f} mm, "
+                             "or zoom in and use the visible area.")
 
+    stage = getattr(cancel, "stage", None)  # the server's cancel function also reports stages
+    if stage is not None:
+        stage("reading")
     margin = round(CONTEXT * factor)
     left, top = x0 - margin, y0 - margin
     width, height = x1 - x0 + 2 * margin, y1 - y0 + 2 * margin
     region = source.read(left, top, width, height, target_mpp=detector.mpp)
     scale_x, scale_y = width / region.shape[1], height / region.shape[0]
 
+    if stage is not None:
+        stage("finding")
     found = detector.detect(region, cancel=cancel) if accepts_cancel(detector) else detector.detect(region)
     cells = []
     for cell in found:

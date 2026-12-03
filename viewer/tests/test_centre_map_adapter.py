@@ -129,3 +129,38 @@ def test_confident_nucleus_is_one_peak_not_a_flat_top():
     cells = find_peaks(logits, ["a"])[0]
     assert [(c["x"], c["y"]) for c in cells] == [(10.0, 10.0)]
     assert cells[0]["score"] == pytest.approx(1.0)
+
+
+def test_each_class_has_its_own_threshold_and_the_spacing_is_a_setting():
+    """A tuned model gives each class its own logit threshold and may change the peak spacing."""
+    import math
+
+    from slideviewer.adapters.centre_map import find_peaks
+
+    logits = _logits({(0, 0, 5, 5): 0.9, (0, 0, 5, 7): 0.8, (0, 1, 10, 12): 0.7})
+    strict_b = find_peaks(logits, ["a", "b"], thresholds=[0.0, math.log(0.8 / 0.2)])[0]
+    assert [c["cls"] for c in strict_b] == ["a"]  # class b's 0.7 is below its own threshold of 0.8
+    close = find_peaks(logits, ["a", "b"], min_distance=1)[0]
+    assert sorted((c["cls"], c["x"]) for c in close) == [("a", 5.0), ("a", 7.0), ("b", 12.0)]
+
+
+def test_decoding_rule_is_read_from_model_json(tmp_path):
+    """Per-class thresholds win, threshold_logit covers the rest, and min_distance sets the spacing."""
+    folder = _write_folder(tmp_path, class_threshold_logit={"neutrophil": -2.75, "lymphocyte": 0.0},
+                           threshold_logit=-0.5, min_distance=4)
+    rule = load_detector(list_models(tmp_path)[0], "cpu").decoding
+    assert rule["min_distance"] == 4
+    assert rule["thresholds"] == {"neutrophil": -2.75, "epithelial": -0.5, "lymphocyte": 0.0, "plasma": -0.5,
+                                  "eosinophil": -0.5, "connective": -0.5}
+
+
+def test_older_model_folders_decode_as_before(tmp_path):
+    _write_folder(tmp_path)
+    rule = load_detector(list_models(tmp_path)[0], "cpu").decoding
+    assert rule == {"min_distance": 3, "thresholds": dict.fromkeys(CLASSES, 0.0)}
+
+
+def test_threshold_for_a_class_the_model_lacks_is_refused(tmp_path):
+    _write_folder(tmp_path, class_threshold_logit={"lymfocyte": 0.0})  # a misspelt class
+    with pytest.raises(ValueError, match="lymfocyte"):
+        load_detector(list_models(tmp_path)[0], "cpu")

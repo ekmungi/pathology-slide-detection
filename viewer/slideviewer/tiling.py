@@ -59,7 +59,8 @@ def detect_in_patches(
         margin: pixels at each patch edge where the model's output is not valid.
         overlap: extra overlap between the valid parts of neighbouring patches.
         batch_size: patches per call to batch_fn.
-        cancel: called before each batch; when it returns True, Cancelled is raised.
+        cancel: called before each batch; when it returns True, Cancelled is raised. When it
+            also has progress(done, total), that is called after each batch.
 
     Returns:
         Cells {"x", "y", "cls", "score", ...} with x and y in region pixels.
@@ -83,6 +84,9 @@ def detect_in_patches(
         batch = np.stack([padded[ys[j] : ys[j] + patch, xs[i] : xs[i] + patch] for i, j in chunk])
         for (i, j), found in zip(chunk, batch_fn(batch)):
             cells.extend(_keep(found, xs[i] - margin, ys[j] - margin, x_bounds[i], y_bounds[j], width, height))
+        report = getattr(cancel, "progress", None)  # the server's cancel function also takes progress
+        if report is not None:
+            report(min(start + batch_size, len(jobs)), len(jobs))
     return cells
 
 
