@@ -214,6 +214,7 @@ def test_scores_of_a_perfect_prediction_are_perfect():
 def test_model_card_declares_the_task_and_decoding():
     card = export.model_card("plaques/exp-001/run-001", {"threshold_logit": -0.5})
     assert card["task"] == "viral-plaques" and card["classes"] == ["plaque", "well"]
+    assert set(card["colors"]) == set(card["classes"]) and card["units"] == "pixels"
     assert card["decoding"]["threshold_logit"] == -0.5 and card["decoding"]["scale"] == 0.5
 
 

@@ -18,6 +18,8 @@ from plaques import detector
 
 TASK = "viral-plaques"
 DATASET = "VACVPlaque (De et al., Scientific Data 2025; doi 10.14278/rodare.3003; CC BY 4.0)"
+# The viewer's dot colours: cyan plaques stand out on the purple-stained cell layer, yellow marks the well centres.
+COLORS = {"plaque": "#22d3ee", "well": "#facc15"}
 
 
 def model_card(name, settings, extra=None):
@@ -27,7 +29,7 @@ def model_card(name, settings, extra=None):
         # Photos carry no microns-per-pixel scale. 0.5 equals the viewer's default for a picture, so the region arrives
         # at the photo's own pixels; detect() halves it itself (decoding.scale) and answers in region pixels.
         "mpp": 0.5, "units": "pixels",
-        "classes": list(detector.CLASSES), "target_classes": ["plaque"], "count_label": "plaques",
+        "classes": list(detector.CLASSES), "target_classes": ["plaque"], "count_label": "plaques", "colors": dict(COLORS),
         "channels": list(detector.CHANNELS), "architecture": "unet_resnet34", "weights": "weights.pt",
         "normalisation": {"mean": detector.IMAGENET_MEAN.tolist(), "std": detector.IMAGENET_STD.tolist()},
         "decoding": {**detector.DEFAULTS, **settings},
