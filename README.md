@@ -117,11 +117,13 @@ fixed patch size.
 
 ### Speed
 
-On one 1 × 1 mm region of a colon slide, with an RTX 2080 Ti, a run after the first takes about
-10 seconds with KongNet and about 66 seconds with HoVer-Net, which works at twice the
-resolution. The first run after starting adds about 30 seconds (KongNet) or 100 seconds
-(HoVer-Net) to load the model. On a processor without a graphics card, KongNet needs about
-20 seconds for 0.25 × 0.25 mm. `scripts/benchmark.py` measures this on your own slide:
+On one 1 × 1 mm region of a colon slide, with an RTX 2080 Ti, KongNet takes 4 to 5.5 seconds
+once the card has warmed up: about 2.5 seconds to read and resize the region on the processor
+and about 1.5 seconds on the card. The first runs after starting or after a pause take 8 to 25
+seconds, and loading the model adds about 30 seconds once. HoVer-Net takes about 66 seconds,
+because it works at twice the resolution, and about 100 seconds to load. On a processor without
+a graphics card, KongNet needs about 20 seconds for 0.25 × 0.25 mm. `scripts/benchmark.py`
+measures this on your own slide:
 
 ```powershell
 uv run python scripts/benchmark.py data/<slide> --x 20000 --y 15000 --mm 1.0

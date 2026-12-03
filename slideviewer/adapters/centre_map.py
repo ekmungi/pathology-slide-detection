@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from slideviewer.adapters.peaks import local_peaks
 from slideviewer.tiling import detect_in_patches
 
 ARCHITECTURES = ("unet_resnet34",)
@@ -82,20 +83,9 @@ class CentreMapUNet:
 
 
 def find_peaks(logits, classes: Sequence[str]) -> list[list[dict]]:
-    """Return the cells of each image in logits, a tensor (B, C, H, W) of centre-map logits.
+    """Return the cells of each image in logits (B, C, H, W) by the training code's rule.
 
-    A pixel is a cell of class c when it is the largest logit of map c within MIN_DISTANCE pixels
-    in every direction and above THRESHOLD_LOGIT. Classes are decoded separately, as in training.
-    The score is the sigmoid of the peak logit, computed in float64 so that it is not rounded.
+    Each class is decoded separately: a cell is the largest logit within MIN_DISTANCE pixels and
+    above THRESHOLD_LOGIT, scored by its sigmoid.
     """
-    import torch
-    import torch.nn.functional as F
-
-    pooled = F.max_pool2d(logits, kernel_size=2 * MIN_DISTANCE + 1, stride=1, padding=MIN_DISTANCE)
-    b, c, y, x = ((logits == pooled) & (logits > THRESHOLD_LOGIT)).nonzero(as_tuple=True)
-    scores = torch.sigmoid(logits[b, c, y, x].double()).cpu().numpy()
-    b, c, y, x = (t.cpu().numpy() for t in (b, c, y, x))
-    cells: list[list[dict]] = [[] for _ in range(logits.shape[0])]
-    for i in range(len(b)):
-        cells[b[i]].append({"x": float(x[i]), "y": float(y[i]), "cls": classes[c[i]], "score": float(scores[i])})
-    return cells
+    return local_peaks(logits, classes, MIN_DISTANCE, THRESHOLD_LOGIT)

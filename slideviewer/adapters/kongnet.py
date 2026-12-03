@@ -2,7 +2,8 @@
 
 KongNet has one decoder head per cell class. Each head outputs a centre-probability map; a
 cell is a local peak above 0.5 that is at least 5 pixels from a stronger peak. The settings
-are TIAToolbox's own for the KongNet_CoNIC_1 weights.
+are TIAToolbox's own for the KongNet_CoNIC_1 weights. The peak search runs on the graphics
+card, on the logits, which finds the same peaks as searching the probabilities.
 """
 
 from __future__ import annotations
@@ -11,9 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
-from skimage.feature import peak_local_max
-
-from slideviewer.adapters.peaks import suppress_close
+from slideviewer.adapters.peaks import local_peaks, suppress_close
 from slideviewer.tiling import detect_in_patches
 
 CLASSES = ["neutrophil", "epithelial", "lymphocyte", "plasma", "eosinophil", "connective"]
@@ -30,6 +29,8 @@ MARGIN = 16  # predictions near a patch edge see too little tissue, so neighbour
 BATCH = 16
 MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)  # ImageNet normalisation, as in training
 STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+# TIAToolbox keeps peaks whose probability is above threshold_abs; the same test on logits.
+THRESHOLD_LOGIT = float(np.log(ARCHITECTURE["threshold_abs"] / (1 - ARCHITECTURE["threshold_abs"])))
 
 
 class KongNetDetector:
@@ -61,19 +62,10 @@ class KongNetDetector:
         torch = self._torch
         normalised = (patches.astype(np.float32) / 255.0 - MEAN) / STD
         images = torch.from_numpy(normalised).permute(0, 3, 1, 2).to(self._device)
-        with torch.inference_mode(), torch.autocast(device_type="cuda", enabled=self._device == "cuda"):
-            logits = self._model(images)[:, ARCHITECTURE["target_channels"]]
-            probs = torch.sigmoid(logits.float()).cpu().numpy()
-        return [_cells(maps) for maps in probs]
-
-
-def _cells(maps: np.ndarray) -> list[dict]:
-    """Peaks of each class map (C x H x W), with close peaks of different classes merged."""
-    found = []
-    for index, prob in enumerate(maps):
-        peaks = peak_local_max(
-            prob, min_distance=ARCHITECTURE["min_distance"], threshold_abs=ARCHITECTURE["threshold_abs"],
-            exclude_border=False,
-        )
-        found.extend({"x": float(x), "y": float(y), "cls": CLASSES[index], "score": float(prob[y, x])} for y, x in peaks)
-    return suppress_close(found, ARCHITECTURE["min_distance"])
+        with torch.inference_mode():
+            with torch.autocast(device_type="cuda", enabled=self._device == "cuda"):
+                logits = self._model(images)[:, ARCHITECTURE["target_channels"]].float()
+            # The peak search runs where the logits are, on the card when there is one.
+            per_patch = local_peaks(logits, CLASSES, ARCHITECTURE["min_distance"], THRESHOLD_LOGIT)
+        # A cell found by two class heads is one cell; the more confident class wins.
+        return [suppress_close(cells, ARCHITECTURE["min_distance"]) for cells in per_patch]
