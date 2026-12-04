@@ -64,8 +64,24 @@ main { display: flex; height: calc(100% - 55px); }
 .dots { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
 .hint { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 8; margin: 0;
   padding: 7px 14px; border-radius: 8px; background: rgba(23, 25, 30, 0.9); color: var(--text);
-  font-size: 13px; pointer-events: none; white-space: nowrap; }
+  font-size: 13px; pointer-events: none; width: max-content; max-width: calc(100% - 40px); text-align: center; }
+/* The region: a dashed outline with handles on its corners and edges. The page decides from the pointer's
+   position what a drag does, so the outline itself never catches the pointer. */
 .selection { border: 2px dashed #ffe066; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); pointer-events: none; }
+.selection .handle { display: none; }
+.selection.editable .handle { display: block; position: absolute; width: 9px; height: 9px; border-radius: 2px; background: #ffe066; border: 1px solid rgba(0, 0, 0, 0.8); }
+.handle.nw { left: -6px; top: -6px; }
+.handle.n { left: calc(50% - 5px); top: -6px; }
+.handle.ne { right: -6px; top: -6px; }
+.handle.e { right: -6px; top: calc(50% - 5px); }
+.handle.se { right: -6px; bottom: -6px; }
+.handle.s { left: calc(50% - 5px); bottom: -6px; }
+.handle.sw { left: -6px; bottom: -6px; }
+.handle.w { left: -6px; top: calc(50% - 5px); }
+/* Counts made before the region was moved or resized stay on screen, faded, until Count cells runs again. */
+.panes.stale .dots, .panes.stale .card { opacity: 0.45; }
+.panes.stale .selection, .panes.stale .selection .handle { border-color: #ffb347; }
+.panes.stale .selection .handle { background: #ffb347; border-color: rgba(0, 0, 0, 0.8); }
 
 /* A pane's results card: the headline always shows; the details open on a click. */
 .card { position: absolute; right: 10px; bottom: 10px; z-index: 6; width: max-content; max-width: min(470px, calc(100% - 20px));
@@ -92,6 +108,17 @@ main { display: flex; height: calc(100% - 55px); }
 .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
 .warmup { display: flex; flex-direction: column; gap: 6px; color: var(--focus); }
 #notice:empty { display: none; }
+/* The row above the thumbnails: how many images, and the plus button with its two choices. */
+.images-head { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+.add { position: relative; }
+.add summary { list-style: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--raised); color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; }
+.add summary::-webkit-details-marker { display: none; }
+.add summary:hover, .add[open] summary { border-color: var(--accent); }
+.add-menu { position: absolute; right: 0; top: 34px; z-index: 20; display: grid; gap: 6px; width: 210px; padding: 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+.add-menu button { text-align: left; }
+.add-menu p { margin: 2px 0 0; }
 .thumbs { flex: 1 1 auto; min-height: 150px; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr);
   align-content: start; gap: 6px; }
 .thumb { position: relative; aspect-ratio: 1; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 6px;

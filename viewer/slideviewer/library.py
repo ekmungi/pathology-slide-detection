@@ -25,6 +25,7 @@ from fastapi import HTTPException
 
 from slideviewer.adapters import DEFAULT_TASK, ModelSpec, list_models, load_detector
 from slideviewer.images import ImageInfo, ImageSource, list_images
+from slideviewer.sources import list_added
 from slideviewer.labelled import LabelledTiles, read_truth
 
 log = logging.getLogger(__name__)
@@ -119,12 +120,17 @@ class Library:
         return {info.id: info for info in self._images() if task is None or info.task == task}
 
     def _images(self) -> list[ImageInfo]:
-        """The data folder's images, scanned again only when the last scan is older than SCAN_SECONDS."""
+        """The data folder's images and the added ones, scanned again when the last scan is older than SCAN_SECONDS."""
         with self._scan_lock:
             if time.monotonic() - self._scanned > SCAN_SECONDS:
-                self._scan = list_images(self.data_dir)
+                self._scan = list_images(self.data_dir) + list_added(self.data_dir)
                 self._scanned = time.monotonic()
             return self._scan
+
+    def forget_scan(self) -> None:
+        """Scan again on the next listing, as after images are added."""
+        with self._scan_lock:
+            self._scanned = -SCAN_SECONDS - 1.0
 
     def tasks(self) -> list[dict]:
         """Every task that has a model or an image folder, the default task first."""

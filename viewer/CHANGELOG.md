@@ -2,6 +2,29 @@
 
 All notable changes to the slide viewer. The version is in `pyproject.toml`.
 
+## 0.3.0 (4 December 2026)
+
+### Added
+
+- The drawn region can be moved by dragging it and resized by dragging its edges and corners. Counts
+  made before such a change stay on screen, faded, until Count cells runs again. Delete removes it.
+- A plus button above the thumbnails adds a folder or pictures to the open task through the Windows
+  dialog. The images are listed where they are, without copying, and the list survives a restart.
+- `start.bat` starts the viewer with a double-click.
+
+### Changed
+
+- Count cells counts the region while at least 90% of it is on screen, and what is on screen
+  otherwise. The "Use visible area" button is gone.
+- A new image opens at the zoom and position of the image before it when both are the same size.
+- The panel shows how many images the open task has.
+
+### Fixed
+
+- Panning and zooming stay smoother with many cells on screen: each pane draws its dots once per
+  frame instead of twice, skips the redraw when only new tiles arrived, and draws each class's dots
+  as one path, which halves the drawing time with 20,000 cells.
+
 ## 0.2.0 (3 December 2026)
 
 ### Added

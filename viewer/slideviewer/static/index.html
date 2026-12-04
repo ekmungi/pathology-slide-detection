@@ -24,7 +24,6 @@
       </div>
       <div class="group" role="group" aria-label="Region to count">
         <button id="select" type="button" title="Drag on any pane to draw a region (or hold Shift and drag at any time)">Draw region</button>
-        <button id="visible" type="button" title="Clear the drawn region and count what is on screen">Use visible area</button>
       </div>
       <button id="run" class="primary" type="button">Count cells</button>
     </div>
@@ -41,6 +40,17 @@
       </section>
       <section id="notice" class="muted small" aria-live="polite"></section>
       <section id="error" class="error" role="alert"></section>
+      <div class="images-head">
+        <span id="image-count" class="small muted"></span>
+        <details id="add" class="add">
+          <summary title="Add images to this task" aria-label="Add images to this task">+</summary>
+          <div class="add-menu">
+            <button type="button" data-kind="folder">Add a folder…</button>
+            <button type="button" data-kind="files">Add pictures…</button>
+            <p class="small muted">They stay where they are; nothing is copied.</p>
+          </div>
+        </details>
+      </div>
       <div id="images" class="thumbs" aria-label="Images of this task"></div>
       <section class="display">
         <div class="legend small">
@@ -68,7 +78,9 @@
   <script src="/static/scores.js"></script>
   <script src="/static/pane.js"></script>
   <script src="/static/panel.js"></script>
+  <script src="/static/geometry.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/region.js"></script>
   <script src="/static/cases.js"></script>
   <script src="/static/count.js"></script>
 </body>

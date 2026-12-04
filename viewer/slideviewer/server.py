@@ -28,6 +28,7 @@ from slideviewer.labelled import (
     SHOWN_SPLITS, SPLIT_NOTES, TILE_BATCH, LabelledTiles, detect_labelled, detect_tiles, match_flags, pairing, score,
 )
 from slideviewer.library import LOADED_MODELS, NO_CASE, TILE_PREFIX, Library  # noqa: F401  LOADED_MODELS: start-up reads it here
+from slideviewer import sources
 from slideviewer.runs import RunManager
 from slideviewer.tiling import Cancelled
 
@@ -63,6 +64,13 @@ class ScoreRequest(BaseModel):
 
     image: str = Field(min_length=6, max_length=80)
     model: str = Field(min_length=1, max_length=64)
+
+
+class SourcesRequest(BaseModel):
+    """Open the dialog to add a folder or pictures to a task; the paths come from the dialog, never from here."""
+
+    task: str = Field(min_length=1, max_length=64)
+    kind: Literal["folder", "files"]
 
 
 class SplitRequest(BaseModel):
@@ -283,6 +291,25 @@ def create_app(
     @app.get("/api/progress")
     def progress() -> dict:
         return runs.status()
+
+    @app.post("/api/sources")
+    def add_images(request: SourcesRequest) -> dict:
+        if request.task not in {t["id"] for t in library.tasks()}:
+            raise HTTPException(404, "There is no such task.")
+        try:
+            paths = sources.choose_paths(request.kind)
+        except sources.DialogBusy as error:
+            raise HTTPException(409, str(error)) from None
+        except RuntimeError as error:
+            raise HTTPException(500, str(error)) from None
+        if not paths:
+            return {"added": 0, "refused": [], "cancelled": True}
+        try:
+            added = sources.add_sources(library.data_dir, request.task, paths)
+        except sources.SourcesUnreadable as error:
+            raise HTTPException(409, str(error)) from None
+        library.forget_scan()
+        return {"added": added.added, "refused": added.refused, "cancelled": False}
 
     @app.post("/api/cancel")
     def cancel() -> dict:

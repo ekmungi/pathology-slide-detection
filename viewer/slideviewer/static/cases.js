@@ -1,5 +1,6 @@
 // Each case (one image) keeps its own view while the page is open: the layout, each pane's model,
-// results and class filter, the zoom and centre, the region drawn and the region counted. Going back
+// results and class filter, the zoom and centre, the region drawn and the region counted, and whether
+// the counts were out of date. Going back
 // to a case shows it as it was left. snapshot() gathers the viewer's whole state in one place, which
 // is what a saved session would store.
 
@@ -17,6 +18,7 @@ function caseView() {
     layout: state.layout,
     selection: state.selection,
     counted: state.counted,
+    stale: state.stale,
     view: open ? { zoom: viewport.getZoom(), x: centre.x, y: centre.y } : null,
     panes: panes.map((p) => p.snapshot()),
   };
@@ -38,8 +40,9 @@ function keepCase() {
 function restoreCase(saved) {
   state.selection = saved.selection;
   state.counted = saved.counted;
-  if (state.selection) drawSelection(state.selection); // panes still opening draw it when they open
+  drawOutline(); // panes still opening draw it when they open
   panes.forEach((p, i) => p.restore(saved.panes[i]));
+  setStale(!!saved.stale);
   updateHint();
 }
 
