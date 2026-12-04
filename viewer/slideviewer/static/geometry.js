@@ -37,7 +37,8 @@ const geometry = (() => {
   /**
    * Which part of a region's box a press at point grabs: a corner such as "nw" or a side such as "e"
    * within reach pixels of it, "move" inside, or null outside. Inside a box that covers the whole pane
-   * a press grabs nothing, so the drag pans the image instead of moving a region whose edges are off screen.
+   * (to within reach pixels, since a region's edges are whole image pixels) a press grabs nothing, so the
+   * drag pans the image instead of moving a region whose edges are off screen.
    */
   function partAt(box, point, pane, reach) {
     const near = (value, edge) => Math.abs(value - edge) <= reach;
@@ -47,7 +48,7 @@ const geometry = (() => {
     const vertical = near(point.y, box.top) ? "n" : near(point.y, box.bottom) ? "s" : "";
     const horizontal = near(point.x, box.left) ? "w" : near(point.x, box.right) ? "e" : "";
     if (vertical || horizontal) return vertical + horizontal;
-    const fillsPane = box.left <= 0 && box.top <= 0 && box.right >= pane.width && box.bottom >= pane.height;
+    const fillsPane = box.left <= reach && box.top <= reach && box.right >= pane.width - reach && box.bottom >= pane.height - reach;
     return fillsPane ? null : "move";
   }
 

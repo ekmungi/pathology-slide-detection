@@ -304,7 +304,10 @@ def create_app(
             raise HTTPException(500, str(error)) from None
         if not paths:
             return {"added": 0, "refused": [], "cancelled": True}
-        added = sources.add_sources(library.data_dir, request.task, paths)
+        try:
+            added = sources.add_sources(library.data_dir, request.task, paths)
+        except sources.SourcesUnreadable as error:
+            raise HTTPException(409, str(error)) from None
         library.forget_scan()
         return {"added": added.added, "refused": added.refused, "cancelled": False}
 

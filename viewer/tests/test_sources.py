@@ -141,3 +141,27 @@ def test_the_dialog_offers_every_kind_of_image_the_viewer_opens():
 
     assert set(dialog.PATTERNS.split()) == {f"*{s}" for s in sources.SUFFIXES}
     assert dialog.main(["anything"]) == 2
+
+
+def test_one_folder_added_to_two_tasks_shows_in_both(folders):
+    data, outside = folders
+    sources.add_sources(data, "inflammation", [outside])
+    again = sources.add_sources(data, "viral-plaques", [outside])
+    assert again.added == 2
+    tasks = sorted({i.task for i in sources.list_added(data)})
+    assert tasks == ["inflammation", "viral-plaques"]
+    assert len(sources.list_added(data)) == 4
+
+
+def test_a_folder_holding_the_data_folder_is_refused(folders):
+    data, _ = folders
+    added = sources.add_sources(data, "inflammation", [data.parent])
+    assert added.added == 0 and "holds the viewer's data folder" in added.refused[0]
+
+
+def test_an_unreadable_list_is_never_overwritten(folders):
+    data, outside = folders
+    (data / sources.SOURCES_FILE).write_text('[{"task": "inflammation", "path": "x"},]')  # a hand edit gone wrong
+    with pytest.raises(sources.SourcesUnreadable):
+        sources.add_sources(data, "inflammation", [outside / "a.png"])
+    assert (data / sources.SOURCES_FILE).read_text().endswith(",]")

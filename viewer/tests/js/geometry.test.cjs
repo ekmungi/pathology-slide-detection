@@ -62,3 +62,9 @@ test("the share on screen is the part of the region inside the view", () => {
   assert.equal(geo.shareOnScreen(region, { x: 200, y: 200, w: 50, h: 50 }), 0);
   assert.equal(geo.shareOnScreen({ x: 0, y: 0, w: 0, h: 0 }, region), 0);
 });
+
+test("a box that fills the pane to within a pixel or two still counts as filling it", () => {
+  const pane = { width: 800, height: 600 };
+  const rounded = { left: 0.6, top: -0.2, right: 799.4, bottom: 600.3 }; // a counted view, rounded to image pixels
+  assert.equal(geo.partAt(rounded, { x: 400, y: 300 }, pane, 8), null);
+});

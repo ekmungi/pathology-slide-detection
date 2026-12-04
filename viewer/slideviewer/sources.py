@@ -30,6 +30,10 @@ class DialogBusy(RuntimeError):
     """A dialog is already open."""
 
 
+class SourcesUnreadable(RuntimeError):
+    """The list of added paths exists but cannot be read, so adding to it would lose what it holds."""
+
+
 @dataclass(frozen=True)
 class Added:
     """What adding paths did: how many images are new, and each refused path with the reason."""
@@ -38,8 +42,8 @@ class Added:
     refused: list[str] = field(default_factory=list)
 
 
-def read_sources(data_dir: Path) -> list[dict]:
-    """The added paths, as [{"task", "path"}]; an unreadable file is logged and read as empty."""
+def _read_strict(data_dir: Path) -> list[dict]:
+    """The added paths, as [{"task", "path"}]; raises SourcesUnreadable when the file cannot be read."""
     path = Path(data_dir) / SOURCES_FILE
     if not path.is_file():
         return []
@@ -47,7 +51,17 @@ def read_sources(data_dir: Path) -> list[dict]:
         entries = json.loads(path.read_text(encoding="utf-8"))
         return [{"task": str(e["task"]), "path": str(e["path"])} for e in entries]
     except (OSError, ValueError, KeyError, TypeError) as error:
-        log.warning("cannot read %s, so no added images are listed: %s", path, error)
+        raise SourcesUnreadable(
+            f"The list of added images, {path}, cannot be read ({error}). Correct the file or delete it."
+        ) from None
+
+
+def read_sources(data_dir: Path) -> list[dict]:
+    """The added paths, as [{"task", "path"}]; an unreadable file is logged and read as empty."""
+    try:
+        return _read_strict(data_dir)
+    except SourcesUnreadable as error:
+        log.warning("%s No added images are listed meanwhile.", error)
         return []
 
 
@@ -68,8 +82,9 @@ def _images_in(entry: dict) -> list[ImageInfo]:
 
 
 def _info(path: Path, task: str, label: str) -> ImageInfo:
-    """An added image: its id comes from its full path, so it differs from any image in the data folder."""
-    image_id = hashlib.sha1(f"added:{path.resolve().as_posix()}".encode()).hexdigest()[:10]
+    """An added image: its id comes from its task and full path, so it differs from any image in the data
+    folder, and one picture added to two tasks is listed in both."""
+    image_id = hashlib.sha1(f"added:{task}:{path.resolve().as_posix()}".encode()).hexdigest()[:10]
     return ImageInfo(id=image_id, name=f"{task}/{label}", path=path, task=task)
 
 
@@ -94,13 +109,18 @@ def _refusal(path: Path, data_dir: Path) -> str | None:
         return f"{path.name}: not a picture or a slide the viewer can open"
     if path.resolve().is_relative_to(Path(data_dir).resolve()):
         return f"{path.name}: already in the viewer's data folder"
+    if Path(data_dir).resolve().is_relative_to(path.resolve()):
+        return f"{path.name}: holds the viewer's data folder, whose images are listed already"
     return None
 
 
 def add_sources(data_dir: Path, task: str, paths: list[Path]) -> Added:
-    """Add folders and pictures to a task and store the list; returns how many images are new."""
+    """Add folders and pictures to a task and store the list; returns how many images are new.
+
+    Raises SourcesUnreadable when the stored list cannot be read, rather than replace it.
+    """
     data_dir = Path(data_dir)
-    entries = read_sources(data_dir)
+    entries = _read_strict(data_dir)
     known = {i.id for i in list_added(data_dir)}
     stored = {(e["task"], e["path"]) for e in entries}
     refused, new_entries = [], []

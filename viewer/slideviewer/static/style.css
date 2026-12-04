@@ -68,7 +68,8 @@ main { display: flex; height: calc(100% - 55px); }
 /* The region: a dashed outline with handles on its corners and edges. The page decides from the pointer's
    position what a drag does, so the outline itself never catches the pointer. */
 .selection { border: 2px dashed #ffe066; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); pointer-events: none; }
-.selection .handle { position: absolute; width: 9px; height: 9px; border-radius: 2px; background: #ffe066; border: 1px solid rgba(0, 0, 0, 0.8); }
+.selection .handle { display: none; }
+.selection.editable .handle { display: block; position: absolute; width: 9px; height: 9px; border-radius: 2px; background: #ffe066; border: 1px solid rgba(0, 0, 0, 0.8); }
 .handle.nw { left: -6px; top: -6px; }
 .handle.n { left: calc(50% - 5px); top: -6px; }
 .handle.ne { right: -6px; top: -6px; }
