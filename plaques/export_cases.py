@@ -67,7 +67,8 @@ def main(argv=None):
     parser.add_argument("--split", default="test", choices=splits.SPLITS)
     parser.add_argument("--out", required=True, help="the viewer task folder, such as viewer/data/viral-plaques")
     parser.add_argument("--model-name", default="plaques-exp-001-run-001", help="the model's folder name in viewer/models")
-    parser.add_argument("--data-dir", default=None, help="the folder that holds vacvplaque/")
+    parser.add_argument("--data-dir", default=None,
+                        help="folder holding the dataset folders; defaults to the artifacts folder's data/")
     parser.add_argument("--count", type=int, default=0, help="export only the first N photos (0 = all)")
     parser.add_argument("--with-truth", action="store_true", help="also write <stem>.truth.json (plaque centres)")
     args = parser.parse_args(argv)

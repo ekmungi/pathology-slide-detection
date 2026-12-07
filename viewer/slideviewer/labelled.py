@@ -62,7 +62,7 @@ class LabelledTiles:
             training_modules()
             import paths
 
-            folder = paths.work_data_dir() / "conic"
+            folder = paths.raw_dir("conic")
         if not all((Path(folder) / f).is_file() for f in ("images.npy", "labels.npy", "patch_info.csv")):
             return None
         return cls(Path(folder), splits=splits)

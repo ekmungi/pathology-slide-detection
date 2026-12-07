@@ -27,6 +27,9 @@ import scoring
 LYMPHOCYTE = conic.CLASSES.index("lymphocyte")
 # A nucleus at 0.5 micrometres per pixel is about 8 to 14 pixels across: smoothing over about 2 pixels merges the
 # texture inside one nucleus, and peaks closer than 4 pixels are almost always the same nucleus.
+# The detection task this entry point scores; it is the folder level inside experiments/ and scratch/.
+TARGET = "cells"
+
 SIGMA, MIN_DISTANCE = 2.0, 4
 # Haematoxylin optical-density values tried; the range reaches well past the darkest nuclei, so the best value is not
 # at the edge of the grid (a first run with a top value of 0.6 chose 0.6).
@@ -86,7 +89,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--run-id", default="run-001")
     parser.add_argument("--artifact-root", default=None, help="defaults to paths.artifact_root()")
-    parser.add_argument("--data-dir", default=None, help="folder that holds or receives the CoNIC download")
+    parser.add_argument("--data-dir", default=None,
+                        help="folder holding the dataset folders; defaults to the artifacts folder's data/")
     parser.add_argument("--bootstrap", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args(argv)
@@ -107,7 +111,7 @@ def main(argv=None):
                "tune_lymphocyte_f1": table, "dev_patches": len(dev_pos), "seconds": round(time.time() - started, 1),
                **flat}
     root = Path(args.artifact_root) if args.artifact_root else paths.artifact_root()
-    run_dir = paths.run_dir("exp-001", args.run_id, root)
+    run_dir = paths.run_dir("exp-001", args.run_id, root, target=TARGET)
     run_dir.mkdir(parents=True, exist_ok=True)
     runlib.write_json_atomic(run_dir / "metrics.json", evaluation.to_jsonable(metrics))
     print(json.dumps({k: metrics[k] for k in ("threshold", "dev_mean_f1_target", "dev_mean_f1_all",

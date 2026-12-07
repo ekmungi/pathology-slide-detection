@@ -1,79 +1,78 @@
-"""The VACVPlaque dataset: download, read, and prepare each photo at the network's working scale.
+"""The VACVPlaque dataset: read it from its dataset folder and prepare each photo at the network's working scale.
 
 VACVPlaque (De et al., Scientific Data 2025; data doi 10.14278/rodare.3003, CC BY 4.0) holds 211 phone photographs
 (3264 x 2448 pixels) of vaccinia-virus plaque assays in 6-well plates, with a uint16 instance mask for the plaques and
-one for the wells. It is fetched onto the machine's own disk each session (fetch mode) and checked against the MD5 sums
-of the RODARE record; nothing is kept in Drive.
+one for the wells. The source publishes it as three zips, one per official holdout; those zips are the dataset's raw/,
+and unpacking them builds prepared/, which is what a run reads.
 
-Reads: the RODARE record's three zips (downloaded when missing), the unpacked images/, plaque_masks/ and well_masks/.
-Writes or returns: the unpacked folders under the work data folder, and per photo a dict of working-scale arrays.
+Reads: the dataset folder under the artifacts folder's data/, whose source.md gives the mode, the licence, the links
+and a checksum for every zip in raw/; the data store checks each zip against that note before this module reads it.
+Writes or returns: the unpacked holdout folders in the dataset's prepared/, and per photo a dict of working-scale
+arrays.
 Used by: plaques/train.py, plaques/evaluate.py, plaques/make_split.py and tests/test_plaques.py.
 """
-import hashlib
-import urllib.request
-import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 from scipy import ndimage
 
+import datastore
 import paths
 from plaques import detector
 
 NAME = "vacvplaque"
-RECORD_URL = "https://rodare.hzdr.de/record/3003/files/{file}?download=1"
-# The official holdouts as published, with the MD5 sums of the RODARE record (read on 2026-12-03).
-ZIPS = {"train": ("VACVPlaque_train.zip", "5c625c046fcdfc20aa4588303b7495c9"),
-        "validation": ("VACVPlaque_validation.zip", "36619b3a55f5ad9c9b1a67720160c703"),
-        "test": ("VACVPlaque_test.zip", "c7de57674d8a98f13d7949834c9c65fb")}
+# The official holdouts, and the zip the source publishes each one as. The addresses are not here: they are the
+# "- download:" lines of the dataset's source.md, which also records a SHA-256 and a size for every zip, so one
+# place holds a link and the checksum of what it brings down, and a changed source is noticed.
+ARCHIVES = {"train": "VACVPlaque_train.zip",
+            "validation": "VACVPlaque_validation.zip",
+            "test": "VACVPlaque_test.zip"}
 SUBFOLDERS = ("images", "plaque_masks", "well_masks")
-READY_MARKER = ".unpacked"
 
 
-def md5sum(path):
-    """Returns the MD5 hex digest of a file, read in 8 MB chunks."""
-    digest = hashlib.md5()
-    with open(path, "rb") as stream:
-        for chunk in iter(lambda: stream.read(8 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+def prepare_vacv(raw, prepared):
+    """Unpacks each published zip of `raw` into `prepared`/<holdout>, giving the folder layout a run reads.
 
+    The data store calls this whenever prepared/ is missing, half-built, or was built from different raw/ files, so
+    the unpacked copy is always derived from the zips the source note records. prepared/ is never recorded itself and
+    can be deleted at any time. Each zip holds images/, plaque_masks/ and well_masks/ at its top level, so it is
+    unpacked into a folder named after its holdout.
 
-def safe_extract(archive, target):
-    """Unpacks a zip into `target`, refusing any member whose path would leave it."""
-    with zipfile.ZipFile(archive) as z:
-        for member in z.namelist():
-            parts = PurePosixPath(member).parts
-            if member.startswith("/") or ".." in parts or ":" in member:
-                raise ValueError(f"unsafe path {member!r} in {archive}")
-        z.extractall(target)
+    Args:
+        raw: the dataset's raw/ folder, holding the three published zips.
+        prepared: the dataset's prepared/ folder, which the data store has just created empty.
 
-
-def ensure_data(work_dir=None, download=urllib.request.urlretrieve):
-    """Returns the folder holding train/, validation/ and test/, downloading and unpacking any holdout that is missing.
-
-    A zip downloaded here is deleted once unpacked, because the unpacked copy is what a run reads. A zip that was
-    already in the folder is kept: it may be a kept copy of the dataset, such as the one in the Drive-synced folder.
+    Raises:
+        FileNotFoundError: when a holdout's zip is not in raw/, so that a missing zip is named rather than skipped.
     """
-    root = Path(work_dir or paths.work_data_dir()) / NAME
-    for split, (file, md5) in ZIPS.items():
-        folder = root / split
-        if (folder / READY_MARKER).is_file() or all((folder / s).is_dir() for s in SUBFOLDERS):
-            continue
-        folder.mkdir(parents=True, exist_ok=True)
-        archive = root / file
-        downloaded = not archive.is_file() or md5sum(archive) != md5
-        if downloaded:
-            download(RECORD_URL.format(file=file), archive)
-        if md5sum(archive) != md5:
-            raise ValueError(f"{file} does not match the RODARE checksum {md5}; delete it and run again")
-        safe_extract(archive, folder)
-        (folder / READY_MARKER).write_text(md5 + "\n")
-        if downloaded:
-            archive.unlink()
-    return root
+    for split, archive in ARCHIVES.items():
+        source = Path(raw) / archive
+        if not source.is_file():
+            raise FileNotFoundError(f"{archive} is not in {raw}, so the {split} holdout cannot be prepared")
+        datastore.unpack(source, Path(prepared) / split)       # vets every member before it writes anything
+
+
+def ensure_data(data_dir=None, work_dir=None, mode=None, on_colab=None):
+    """Returns the folder holding train/, validation/ and test/, once the data store has checked and unpacked raw/.
+
+    The note decides who fills raw/: in fetch mode the data store downloads the links it lists, in store mode a
+    person has put the zips there. A zip that is missing or does not match its recorded checksum stops the run here.
+
+    Args:
+        data_dir: the folder that holds the dataset folders; defaults to the artifacts folder's data/.
+        work_dir: the machine's own work folder, where a Colab machine keeps its copy of the dataset; defaults to
+            paths.work_data_dir().
+        mode: the mode the caller believes the dataset is in, or None to accept whatever the note says.
+        on_colab: set only by tests; by default the machine is asked.
+
+    Returns:
+        The dataset's prepared/ folder, holding one subfolder per official holdout.
+    """
+    found = datastore.resolve(NAME, mode, data_dir or paths.data_dir(), work_dir or paths.work_data_dir(),
+                              prepare=prepare_vacv, on_colab=on_colab)
+    return found.prepared
 
 
 def list_photos(root, official_split):

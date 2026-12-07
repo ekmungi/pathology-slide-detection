@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+import paths
 import runlib
 
 
@@ -57,3 +58,18 @@ def test_load_spec_reads_toml(tmp_path):
     spec = tmp_path / "spec.toml"
     spec.write_text('[train]\nepochs = 3\n')
     assert runlib.load_spec(spec)["train"]["epochs"] == 3
+
+
+def test_a_real_runs_model_is_exported_and_a_smoke_runs_model_stays_in_scratch(tmp_path):
+    # A real run's model is a product other things read, so it leaves the run folder for exports/, where the id
+    # carries the target. A smoke run's model is throwaway and stays where it was made.
+    assert runlib.model_export_folder("exp-002", "run-001", tmp_path, "cells") == \
+        tmp_path / "exports" / "cells" / "models" / "cells-exp-002-run-001"
+    assert runlib.model_export_folder("scratch", "smoke-001", tmp_path, "cells") == \
+        tmp_path / "scratch" / "cells" / "smoke-001" / "model"
+
+
+def test_a_project_without_targets_exports_under_the_bare_run_id(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "TARGETS", ())
+    assert runlib.model_export_folder("exp-002", "run-001", tmp_path) == \
+        tmp_path / "exports" / "models" / "exp-002-run-001"

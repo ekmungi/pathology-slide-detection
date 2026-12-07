@@ -17,8 +17,32 @@ import time
 import tomllib
 from pathlib import Path
 
+import paths
+
 # Matches checkpoint file names such as checkpoint-00000300.pt and captures the step number.
 CHECKPOINT_PATTERN = re.compile(r"^checkpoint-(\d+)\.pt$")
+
+
+def model_export_folder(exp, run_id, root=None, target=None):
+    """Returns the folder a finished run's packaged model belongs in.
+
+    A real run's model is a product other things read, such as the viewer, so it goes to
+    exports/[<target>/]models/<id>, where the id is <target>-<exp>-<run> in a project that has targets. A smoke run's
+    model is throwaway, so it stays inside the scratch run folder it came from and never reaches exports/.
+
+    Args:
+        exp: the experiment folder, exp-NNN or "scratch".
+        run_id: the run folder, run-NNN or smoke-NNN.
+        root: the artifacts folder; defaults to paths.artifact_root().
+        target: the detection task, for a project that has several.
+
+    Returns:
+        The folder to write the packaged model into. It is not created here.
+    """
+    if exp == paths.SCRATCH:
+        return paths.run_dir(exp, run_id, root, target=target) / "model"
+    model_id = f"{target}-{exp}-{run_id}" if target else f"{exp}-{run_id}"
+    return paths.model_export_dir(model_id, root, target=target)
 
 
 def write_json_atomic(path, payload):

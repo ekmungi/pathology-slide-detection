@@ -32,6 +32,8 @@ import trainer
 from plaques import evaluate, export, metrics, patches, splits, vacv
 
 TASK_PREFIX = "plaques/"
+# The detection task this entry point trains; it is the folder level inside experiments/, exports/ and scratch/.
+TARGET = "plaques"
 DEFAULTS = dict(model="unet_resnet34", epochs=60, batch_size=8, lr=1e-3, weight_decay=1e-4, seed=0,
                 checkpoint_every=1000, heartbeat_every_s=5.0, score_every=10, num_workers=2, amp=True, pretrained=True,
                 augment=True, crops_per_photo=patches.CROPS_PER_PHOTO, crop=patches.CROP, scale=0.5, tune=True,
@@ -56,7 +58,8 @@ def parse_args(argv=None):
     parser.add_argument("--exp", required=True, help="plaques/exp-NNN, or plaques/scratch for smoke runs")
     parser.add_argument("--run-id", default="run-001")
     parser.add_argument("--artifact-root", default=None, help="defaults to paths.artifact_root()")
-    parser.add_argument("--data-dir", default=None, help="work data folder; defaults to the machine's work folder")
+    parser.add_argument("--data-dir", default=None,
+                        help="folder holding the dataset folders; defaults to the artifacts folder's data/")
     parser.add_argument("--keep-checkpoints", type=int, default=2)
     for name, value in defaults.items():
         kind = (lambda t: str(t).strip().lower() in ("true", "yes", "on", "1")) if isinstance(value, bool) else type(value)
@@ -69,9 +72,24 @@ def parse_args(argv=None):
 
 
 def run_folder(args):
-    """Returns <artifact-root>/plaques/<exp>/<run-id>."""
+    """Returns the run's folder: <artifact-root>/experiments/plaques/<exp>/<run-id>, or scratch/plaques/<run-id>."""
     root = Path(args.artifact_root) if args.artifact_root else paths.artifact_root()
-    return paths.run_dir(args.exp[len(TASK_PREFIX):], args.run_id, root / "plaques")
+    return paths.run_dir(args.exp[len(TASK_PREFIX):], args.run_id, root, target=TARGET)
+
+
+def patch_cache(args):
+    """Returns the folder for the cached working-scale patches, one .npz per photo.
+
+    The cache is derived from the photos and thrown away freely, so it belongs in scratch rather than beside the
+    datasets in data/. On a Colab machine it goes on the machine's own disk, which is also where that machine keeps
+    its copy of the dataset, so a run writes nothing into Drive's data/.
+    """
+    if args.data_dir:
+        return Path(args.data_dir) / "vacvplaque-cache"
+    if paths.is_colab():
+        return paths.work_data_dir() / "vacvplaque-cache"
+    root = Path(args.artifact_root) if args.artifact_root else paths.artifact_root()
+    return paths.scratch_dir(root, target=TARGET) / "vacvplaque-cache"
 
 
 def load_data(args, say):
@@ -79,7 +97,7 @@ def load_data(args, say):
     started = time.time()
     root = vacv.ensure_data(args.data_dir)
     rows = splits.load_split()
-    cache = Path(args.data_dir or paths.work_data_dir()) / "vacvplaque-cache"
+    cache = patch_cache(args)
     train_entries, dev_entries = splits.entries(rows, "train"), splits.entries(rows, "dev")
     train_entries = train_entries[:args.max_train] if args.max_train else train_entries
     dev_entries = dev_entries[:args.max_dev] if args.max_dev else dev_entries
@@ -133,7 +151,10 @@ def finish(args, model, dev, device, run_dir, say):
     best = json.loads((run_dir / "best.json").read_text()) if (run_dir / "best.json").is_file() else {}
     keep = ("dev_ap_0.1", "dev_ap_0.5", "dev_iou_r_0.5", "dev_f1", "dev_precision", "dev_recall", "dev_count_mae",
             "dev_count_ratio", "dev_well_ap_0.5")
-    export.export_model(model.state_dict(), run_dir / "model", f"{args.exp}/{args.run_id}", settings,
+    export.export_model(model.state_dict(),
+                        runlib.model_export_folder(args.exp[len(TASK_PREFIX):], args.run_id,
+                                                   args.artifact_root or None, TARGET),
+                        f"{args.exp}/{args.run_id}", settings,
                         {"best_epoch": best.get("epoch"), "dev_scores": evaluation.to_jsonable({k: final[k] for k in keep}),
                          "matching_radius_full_pixels": evaluate.RADIUS_FULL})
     return final, settings, best

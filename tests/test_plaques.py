@@ -7,7 +7,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+import datastore  # noqa: E402
 import models  # noqa: E402
+import sourcenote  # noqa: E402
 import train as root_train  # noqa: E402
 from plaques import detector, evaluate, export, export_cases, metrics, patches, report, splits, vacv  # noqa: E402
 from plaques import train as plaque_train  # noqa: E402
@@ -130,38 +132,57 @@ def test_prepare_maps_centres_and_masks_to_half_scale():
     assert item["plaque_labels"].max() == 4 and item["well_labels"].max() == 1
 
 
-def test_unsafe_zip_members_are_refused(tmp_path):
-    archive = tmp_path / "bad.zip"
-    with zipfile.ZipFile(archive, "w") as z:
-        z.writestr("../evil.txt", "x")
-    with pytest.raises(ValueError):
-        vacv.safe_extract(archive, tmp_path / "out")
-
-
 def fake_holdout_zip(path):
-    """Writes a tiny zip with the three subfolders of one holdout and returns its MD5."""
+    """Writes a tiny zip holding the three subfolders of one holdout, as the published zips do."""
     with zipfile.ZipFile(path, "w") as z:
         for sub in vacv.SUBFOLDERS:
             z.writestr(f"{sub}/a.txt", sub)
-    return vacv.md5sum(path)
+    return path
 
 
-def test_a_zip_already_in_the_folder_is_kept_and_a_downloaded_one_is_deleted(tmp_path, monkeypatch):
-    root = tmp_path / vacv.NAME
-    root.mkdir()
-    kept = fake_holdout_zip(root / "kept.zip")
-    fresh = fake_holdout_zip(tmp_path / "fresh.zip")
-    monkeypatch.setattr(vacv, "ZIPS", {"train": ("kept.zip", kept), "test": ("fresh.zip", fresh)})
-    fetched = []
+def recorded_dataset(data_root, archives):
+    """Builds a store-mode dataset folder: `archives` zips in raw/, and a source note listing them."""
+    dataset = data_root / vacv.NAME
+    raw = dataset / "raw"
+    raw.mkdir(parents=True)
+    for archive in archives:
+        fake_holdout_zip(raw / archive)
+    sourcenote.write_note(dataset, source="a test", licence="CC BY 4.0", acquired_by="a test", mode="store")
+    return dataset
 
-    def download(url, target):
-        """Stands in for the download: copies the prepared zip into place."""
-        fetched.append(url)
-        target.write_bytes((tmp_path / "fresh.zip").read_bytes())
 
-    assert vacv.ensure_data(tmp_path, download=download) == root
-    assert (root / "kept.zip").is_file() and not (root / "fresh.zip").exists()
-    assert len(fetched) == 1 and all((root / s / sub).is_dir() for s in ("train", "test") for sub in vacv.SUBFOLDERS)
+def test_an_unsafe_zip_member_is_refused_while_preparing(tmp_path):
+    raw, prepared = tmp_path / "raw", tmp_path / "prepared"
+    raw.mkdir()
+    for archive in vacv.ARCHIVES.values():
+        with zipfile.ZipFile(raw / archive, "w") as z:
+            z.writestr("../evil.txt", "x")
+    with pytest.raises(ValueError):
+        vacv.prepare_vacv(raw, prepared)
+
+
+def test_a_missing_holdout_zip_is_named_rather_than_skipped(tmp_path):
+    raw, prepared = tmp_path / "raw", tmp_path / "prepared"
+    raw.mkdir()
+    fake_holdout_zip(raw / vacv.ARCHIVES["train"])          # the other two holdouts are absent
+    with pytest.raises(FileNotFoundError, match="VACVPlaque_validation.zip"):
+        vacv.prepare_vacv(raw, prepared)
+
+
+def test_ensure_data_unpacks_every_holdout_from_the_zips_the_note_records(tmp_path):
+    data_root = tmp_path / "data"
+    dataset = recorded_dataset(data_root, vacv.ARCHIVES.values())
+    prepared = vacv.ensure_data(data_root, work_dir=tmp_path / "work", on_colab=False)
+    assert prepared == dataset / "prepared"
+    assert all((prepared / split / sub).is_dir() for split in vacv.ARCHIVES for sub in vacv.SUBFOLDERS)
+
+
+def test_a_changed_zip_stops_the_run_instead_of_being_unpacked(tmp_path):
+    data_root = tmp_path / "data"
+    dataset = recorded_dataset(data_root, vacv.ARCHIVES.values())
+    (dataset / "raw" / vacv.ARCHIVES["test"]).write_bytes(b"not the recorded zip")
+    with pytest.raises(datastore.ChecksumMismatch):
+        vacv.ensure_data(data_root, work_dir=tmp_path / "work", on_colab=False)
 
 
 def test_crops_are_repeatable_and_carry_centre_disks():
@@ -190,11 +211,11 @@ def test_tiny_run_exports_a_viewer_model_folder_that_detects(tmp_path):
                                     "--pretrained", "false", "--num-workers", "0", "--amp", "false", "--tune", "false",
                                     "--score-every", "1"])
     result = plaque_train.run(args, train_items, dev_items, say=lambda m: None)
-    folder = tmp_path / "plaques" / "scratch" / "smoke-001" / "model"
+    folder = tmp_path / "scratch" / "plaques" / "smoke-001" / "model"
     card = json.loads((folder / "model.json").read_text())
     assert card["task"] == "viral-plaques" and card["adapter"] == "detector.py:Detector"
     assert (folder / "detector.py").read_text() == open(detector.__file__).read()
-    assert "dev_ap_0.5" in result and (tmp_path / "plaques" / "scratch" / "smoke-001" / "DONE").is_file()
+    assert "dev_ap_0.5" in result and (tmp_path / "scratch" / "plaques" / "smoke-001" / "DONE").is_file()
     found = detector.Detector().load(folder, "cpu").detect(synthetic_photo(5)[0])
     assert isinstance(found, list) and all({"x", "y", "cls", "score", "r", "well"} <= set(f) for f in found)
 

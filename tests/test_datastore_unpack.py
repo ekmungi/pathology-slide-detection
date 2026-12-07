@@ -8,10 +8,6 @@ import pytest
 
 import datastore
 
-# Several tests build a dataset without a source note on purpose; the warning that loading one raises is tested in
-# test_datastore_verify.py.
-pytestmark = pytest.mark.filterwarnings("ignore:.*has no source note:UserWarning")
-
 
 def make_tar(path, members, mode="w"):
     """Writes a tar archive from (name, type, payload, linkname) tuples; nothing real is created on disk for links or devices."""
@@ -28,8 +24,12 @@ def make_tar(path, members, mode="w"):
 
 
 def unpack(tmp_path):
-    """Unpacks the archive for dataset `toy` found in <tmp_path>/data into <tmp_path>/work and returns the folder."""
-    return datastore.ensure_local_copy("toy", tmp_path / "data", tmp_path / "work")
+    """Unpacks the one archive in <tmp_path>/data into <tmp_path>/work/toy and returns the folder.
+
+    This is what a project's prepare function does with an archive it finds in the dataset's raw/.
+    """
+    archive, = [p for p in sorted((tmp_path / "data").iterdir()) if p.is_file()]
+    return datastore.unpack(archive, tmp_path / "work" / "toy")
 
 
 def tar_in(tmp_path, members, name="toy.tar", mode="w"):
@@ -128,9 +128,20 @@ def test_a_zip_entry_that_is_a_regular_file_or_folder_with_unix_modes_is_accepte
 
 
 @pytest.mark.parametrize("name", ["", ".", "..", "a/b", "a\\b", "toy ", " toy", "toy\t", "a:b", "C:", "a\x00b"])
-def test_a_dataset_name_that_is_not_one_plain_folder_name_is_refused_before_anything_is_deleted(tmp_path, name):
-    (tmp_path / "work").mkdir()
+def test_a_dataset_name_that_is_not_one_plain_folder_name_is_refused_before_anything_is_read(tmp_path, name):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "work" / "keep.txt").parent.mkdir(parents=True)
     (tmp_path / "work" / "keep.txt").write_text("precious")
     with pytest.raises(ValueError, match="plain folder name"):
-        datastore.ensure_local_copy(name, tmp_path / "data", tmp_path / "work")
+        datastore.resolve(name, "store", tmp_path / "data", tmp_path / "work")
     assert (tmp_path / "work" / "keep.txt").read_text() == "precious"
+
+
+def test_a_refused_archive_leaves_the_target_folder_untouched(tmp_path):
+    tar_in(tmp_path, [GOOD, ("../escape.txt", tarfile.REGTYPE, b"out", "")])
+    target = tmp_path / "work" / "toy"
+    target.mkdir(parents=True)
+    (target / "already-here.txt").write_text("kept")
+    with pytest.raises(ValueError):
+        datastore.unpack(tmp_path / "data" / "toy.tar", target)
+    assert (target / "already-here.txt").read_text() == "kept"

@@ -4,11 +4,12 @@ The CoNIC public release holds 4,981 patches of 256 by 256 pixels at about 0.5 m
 source images of colon tissue (the Lizard dataset). Each patch has an instance map (one integer per nucleus) and a
 class map with six nucleus classes.
 
-Reads: images.npy, labels.npy and patch_info.csv of the CoNIC release, fetched from the organisers' Google Drive
-folder into the machine's work folder (fetch mode). The split is rebuilt from the patch names and checked against
+Reads: images.npy, labels.npy and patch_info.csv of the CoNIC release, from the dataset folder under the artifacts
+folder's data/, whose source.md gives the mode, the licence and a checksum for every file; the data store checks each
+one against that note before this module reads it. The split is rebuilt from the patch names and checked against
 SPLIT_SHA256.
 Writes or returns: numpy arrays, one array of nucleus centres per patch, the per-class target maps, and a PyTorch
-dataset that yields (image tensor, target maps); the download lands in the work folder, never in the artifacts folder.
+dataset that yields (image tensor, target maps); nothing is written outside the dataset's own folder.
 Used by: train.py, baseline.py, tools/make_split.py and tests/test_conic.py.
 """
 import csv
@@ -18,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
+import datastore
 import paths
 
 # The six Lizard classes in the order of the class map's values 1 to 6 (0 is background).
@@ -28,8 +30,10 @@ TARGET_CLASSES = ("lymphocyte", "plasma", "neutrophil", "eosinophil")
 MPP = 0.5
 PATCH_SIZE = 256
 
-# The organisers' public Google Drive folder that holds the release (also used by the torch-em library's loader).
-DRIVE_FOLDER = "https://drive.google.com/drive/folders/1il9jG7uA4-ebQ_lNmXbbF2eOK9uNwheb"
+# The dataset's folder name under the artifacts folder's data/, and the three released files this module reads.
+# The address of the release is not here: it is a "- download:" line in the dataset's source.md, so that a link and
+# the checksums of the files it brings down sit in one place and a changed source is noticed.
+NAME = "conic"
 FILES = ("images.npy", "labels.npy", "patch_info.csv")
 # The split is rebuilt from the patch names on every run rather than stored, so the repository holds code only.
 # The fingerprint (SHA-256 of the split written as CSV) is that of the split every recorded run used; load_split
@@ -43,24 +47,53 @@ IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 
-def fetch_conic(folder):
-    """Downloads the CoNIC release into `folder` with gdown. The only code here that uses the network."""
+def fetch_conic(raw, links):
+    """Downloads the CoNIC release into `raw` with gdown, from the links the dataset's source note lists.
+
+    The release is published as one Google Drive folder rather than one address per file, so the data store hands the
+    note's links to this function and expects the files the note lists to be in `raw` afterwards. It is the only code
+    here that uses the network, and it runs only when the note is in fetch mode and raw/ is empty.
+
+    Args:
+        raw: the dataset's raw/ folder, which the data store has already created.
+        links: the note's "- download:" lines, in the order it gives them.
+
+    Raises:
+        ValueError: when the note lists no link, so there is nothing to fetch.
+    """
     import gdown  # imported here so the rest of the module works without it
 
-    folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    gdown.download_folder(url=DRIVE_FOLDER, output=str(folder), quiet=False)
+    if not links:
+        raise ValueError(f"the source note of {NAME} lists no '- download:' link, so there is nothing to fetch")
+    for url in links:
+        gdown.download_folder(url=url, output=str(raw), quiet=False)
 
 
-def ensure_data(work_dir=None, fetch=fetch_conic):
-    """Returns the folder that holds the release files, downloading them first when any is missing."""
-    folder = Path(work_dir or paths.work_data_dir()) / "conic"
-    if not all((folder / name).is_file() for name in FILES):
-        fetch(folder)
-    missing = [name for name in FILES if not (folder / name).is_file()]
+def ensure_data(data_dir=None, work_dir=None, mode=None, on_colab=None):
+    """Returns the folder holding the release files, once the data store has checked them against the source note.
+
+    The note decides who fills raw/: in store mode a person has put the files there, in fetch mode the note's links
+    are downloaded. A file that is missing, changed or not listed stops the run here, before any training reads it.
+
+    Args:
+        data_dir: the folder that holds the dataset folders; defaults to the artifacts folder's data/.
+        work_dir: the machine's own work folder, where a Colab machine keeps its copy of the dataset; defaults to
+            paths.work_data_dir().
+        mode: the mode the caller believes the dataset is in, or None to accept whatever the note says.
+        on_colab: set only by tests; by default the machine is asked.
+
+    Returns:
+        The dataset's raw/ folder, which holds the released files.
+
+    Raises:
+        FileNotFoundError: when raw/ does not hold the three files this module reads.
+    """
+    found = datastore.resolve(NAME, mode, data_dir or paths.data_dir(), work_dir or paths.work_data_dir(),
+                              fetch=fetch_conic, on_colab=on_colab)
+    missing = [name for name in FILES if not (found.raw / name).is_file()]
     if missing:
-        raise FileNotFoundError(f"the CoNIC download is missing {missing} in {folder}")
-    return folder
+        raise FileNotFoundError(f"the CoNIC dataset is missing {missing} in {found.raw}")
+    return found.raw
 
 
 def read_patch_names(folder):

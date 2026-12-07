@@ -34,6 +34,8 @@ import runlib
 import sampler
 import trainer
 
+# The detection task this entry point trains; it is the folder level inside experiments/, exports/ and scratch/.
+TARGET = "cells"
 # Built-in defaults; a specification's [train] table overrides them and the command line overrides both.
 DEFAULTS = dict(model="unet_resnet34", epochs=100, batch_size=16, lr=1e-3, weight_decay=1e-4, seed=0,
                 checkpoint_every=500, heartbeat_every_s=5.0, score_every=5, bootstrap=1000, num_workers=2,
@@ -69,7 +71,8 @@ def parse_args(argv=None):
     parser.add_argument("--exp", default="exp-002", help="experiment folder, exp-NNN, or scratch for smoke runs")
     parser.add_argument("--run-id", default="run-001", help="run-NNN, or smoke-NNN inside scratch")
     parser.add_argument("--artifact-root", default=None, help="defaults to paths.artifact_root()")
-    parser.add_argument("--data-dir", default=None, help="folder for the CoNIC download; defaults to the machine's work folder")
+    parser.add_argument("--data-dir", default=None,
+                        help="folder holding the dataset folders; defaults to the artifacts folder's data/")
     parser.add_argument("--keep-checkpoints", type=int, default=2)
     for name, value in defaults.items():
         kind = parse_bool if isinstance(value, bool) else type(value)
@@ -144,7 +147,7 @@ def run(args, images, centres, names, train_pos, dev_pos, say=print):
     small synthetic arrays."""
     # 1. Make the run folder, a seeded model and the optimizer
     root = Path(args.artifact_root) if args.artifact_root else paths.artifact_root()
-    run_dir = paths.run_dir(args.exp, args.run_id, root)
+    run_dir = paths.run_dir(args.exp, args.run_id, root, target=TARGET)
     if (run_dir / "DONE").is_file():
         # A finished run is never trained again by accident: relaunching it would retrain the tail and overwrite its
         # scores. A run stopped by --max-steps may continue when the new limit is higher (or 0, no limit).
@@ -196,7 +199,8 @@ def run(args, images, centres, names, train_pos, dev_pos, say=print):
                "seconds": round(time.time() - started, 1), "device": str(device), "seed": args.seed,
                "resumed_from": resume_from.name if resume_from else None, **final}
     runlib.write_json_atomic(run_dir / "metrics.json", evaluation.to_jsonable(metrics))
-    evaluation.export_model(model, run_dir / "model", f"{args.exp}/{args.run_id}", {"best_epoch": best.get("epoch")})
+    evaluation.export_model(model, runlib.model_export_folder(args.exp, args.run_id, root, TARGET),
+                            f"{args.exp}/{args.run_id}", {"best_epoch": best.get("epoch")})
     heartbeat.finish(state, history["step_loss"][-1] if history["step_loss"] else None, "done")
     runlib.append_jsonl(run_dir / "attempts.jsonl", {"time": now_iso(), "event": "stopped" if stopped_early else "finish",
                                                      "step": state.step})
@@ -223,7 +227,7 @@ def main(argv=None):
         return plaque_train.main(argv)
     args = parse_args(argv)
     root = Path(args.artifact_root) if args.artifact_root else paths.artifact_root()
-    run_dir = paths.run_dir(args.exp, args.run_id, root)
+    run_dir = paths.run_dir(args.exp, args.run_id, root, target=TARGET)
     run_dir.mkdir(parents=True, exist_ok=True)
     log = open(run_dir / "train.log", "a", buffering=1)  # line-buffered, so each line reaches the file at once
 

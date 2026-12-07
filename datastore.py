@@ -1,75 +1,78 @@
-"""The data store: where a dataset comes from, in one of two modes chosen per dataset.
+"""The data store: how a dataset reaches the machine a run reads it on, in one of two modes set by its source note.
 
-fetch: public data that is easy to download (torchvision, Hugging Face, an open link). The session downloads it onto the
-       machine's own disk and nothing is kept in the artifacts folder, so it costs no Drive space.
-store: data that needs a login, or that was kept on purpose. It sits once per project in <artifacts>/data/<name>/ (or as
-       <name>.zip), synced with Drive, with a source.md note recording its origin and a checksum for every file. Each
-       session checks the data against that note, copies it onto the machine's disk and unpacks a zip there, because the
-       disk reads far faster than Drive.
+Every dataset is a folder under the artifacts folder's data/, holding source.md, raw/ and prepared/. The note says
+which mode it is in, and the mode says who fills raw/:
 
-A run never fills the data folder by itself, and credentials are never stored: a dataset behind a login is downloaded by
-the person who holds the login, and keep_copy() is used only after that person says to keep a fetched dataset.
+fetch: public data with direct links. The data store downloads the note's links into raw/ when raw/ is empty.
+store: data behind a login or too large to download per machine. A person puts the files in raw/ once.
 
-Reads: a kept dataset in <artifacts>/data/ (a folder or an archive) with its source note, or a fetched copy on the
-machine's disk; the dataset name and mode passed by the caller.
-Writes or returns: the folder a run reads the dataset from; on the machine's disk the unpacked or fetched copy and its
-marker file; with keep_copy() or write_manifest(), a kept copy and its source note in the data folder.
-Used by: data.py (resolve, for MNIST), train.py (MODES, for --data-mode), tests/test_datastore.py, the four other
-tests/test_datastore_*.py files, and tests/test_data_modes.py.
+In both modes raw/ is checked against the note before a run reads it, so a missing, changed or unlisted file stops
+the run naming the file. prepared/ holds the unpacked or converted copy, rebuilt from raw/ by the project's own
+prepare function, and is kept only while it holds fewer than PREPARED_FILE_LIMIT files: a larger set is prepared on
+a Colab machine's own disk, which has room for it and reads it far faster than the Drive mount.
+
+One writer per side: only this computer writes data/. A Colab machine copies a dataset from Drive to its own disk,
+or downloads it there when Drive holds only the note, and never writes into Drive's data/. Credentials are never
+stored: a dataset behind a login is downloaded by the person who holds the login and put in raw/ in store mode.
+
+Reads: a dataset folder in Drive's data/ with its source note, and in fetch mode the links the note lists.
+Writes or returns: in fetch mode the files of raw/; on a Colab machine the machine's own copy of raw/; prepared/
+through the project's prepare function; and a Dataset saying where a run should read.
+Used by: data.py, train.py (MODES, for --data-mode), tests/test_datastore_modes.py, tests/test_datastore_unpack.py
+and tests/test_data_modes.py.
 """
-import datetime
 import hashlib
-import re
 import shutil
 import stat
 import tarfile
-import warnings
+import urllib.parse
+import urllib.request
 import zipfile
-from pathlib import Path, PurePosixPath
+from dataclasses import dataclass, replace
+from pathlib import Path
 
-ARCHIVE_SUFFIXES = (".zip", ".tar.gz", ".tgz", ".tar")  # the archive kinds a kept dataset may be, in the order looked for
-MODES = ("fetch", "store")                             # the two data modes described above
-MANIFEST_NAME = "source.md"                            # the source note beside a kept dataset
-READY_MARKER = ".unpacked"                             # left in an unpacked copy, with the archive checksum it came from
-FETCHED_MARKER = ".fetched"                            # left in a fetched copy, so the next session does not download again
-_MARKERS = (MANIFEST_NAME, READY_MARKER, FETCHED_MARKER)  # files of ours, never counted as dataset content
-# Files that Windows, macOS or a sync client add to a folder on their own; they are never dataset content, so a kept dataset is not
-# reported as having an unlisted file because of one (compared in lower case, at any depth).
-_SYSTEM_FILES = frozenset({"desktop.ini", ".ds_store", "thumbs.db"})
+import paths
+import sourcenote
 
-# The one format of a file line in a source note; the dataset checker that runs before a run reads exactly the same format:
-# "- <relative path>", exactly two spaces, "sha256=", then 64 lowercase hexadecimal digits, and nothing after.
-_FILE_LINE = re.compile(r"- (?P<name>\S(?:.*\S)?)  sha256=(?P<digest>[0-9a-f]{64})")
-_LINE_FORMAT = "'- <path>  sha256=<64 lowercase hex digits>' with exactly two spaces before sha256"
-_MARKER_DIGEST = re.compile(r"sha256=([0-9a-f]{64})")
-_UNSAFE_NAME = ("{manifest} lists {name!r}, which is not a plain relative path inside the dataset (no absolute path, drive letter "
-                "or colon, backslash, '..' or empty part, or space at either end), so it was not read")
+MODES = sourcenote.MODES                 # ("fetch", "store"), the two modes described above
+PREPARED_FILE_LIMIT = 5000               # prepared/ is kept only below this many files, to spare Drive and Colab
+BUILT_MARKER = ".prepared-from"          # written last in prepared/, naming the raw/ files it was built from
+_PART_SUFFIX = ".part"                   # a download in progress, renamed only after its checksum matches
+_SCHEMES = ("http", "https")             # the only schemes the built-in downloader will open
+
+sha256_of = sourcenote.sha256_of         # re-exported, because a project's prepare function often needs it
 
 
 class DatasetMissing(RuntimeError):
-    """Raised when a dataset is not where its mode says; the message says how to add it."""
+    """Raised when a store-mode dataset's raw/ is empty; the message says how to put the files there."""
 
 
 class ChecksumMismatch(RuntimeError):
-    """Raised when a kept dataset does not match its source note or the expected checksum; the message names the file."""
+    """Raised when the files of raw/ do not match the source note; the message names every file at fault."""
 
 
-def sha256_of(path):
-    """Returns the hex SHA-256 of a file, read in 1 MB pieces so large archives do not fill memory."""
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for piece in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(piece)
-    return digest.hexdigest()
+class ModeDisagreement(RuntimeError):
+    """Raised when the mode the caller asked for is not the mode the dataset's note gives."""
 
 
-def find_archive(name, data_root):
-    """Returns the archive file for dataset `name` in data_root, or None."""
-    for suffix in ARCHIVE_SUFFIXES:
-        candidate = Path(data_root) / f"{name}{suffix}"
-        if candidate.is_file():
-            return candidate
-    return None
+class NoteDisagreement(RuntimeError):
+    """Raised when a fetch note's download links and its file list do not describe the same set of files."""
+
+
+class PreparedTooLarge(RuntimeError):
+    """Raised when prepared/ holds too many files to keep on this computer; it says to prepare it on Colab."""
+
+
+@dataclass(frozen=True)
+class Dataset:
+    """Where a run reads one dataset: the folder on this machine, its raw/ and its prepared/."""
+    name: str
+    folder: Path
+    raw: Path
+    prepared: Path
+
+
+# --- Unpacking an archive, for a project's prepare function ---
 
 
 def _inside(target, member_name):
@@ -94,7 +97,7 @@ def _vet_zip(target, bundle):
 
 
 def _vet_tar(target, bundle):
-    """Raises ValueError for a tar member that escapes target, is a link, or is not a regular file or folder (FIFO, device)."""
+    """Raises ValueError for a tar member that escapes target, is a link, or is not a regular file or folder."""
     for member in bundle.getmembers():
         _inside(target, member.name)
         if member.issym() or member.islnk():
@@ -110,243 +113,214 @@ def _fresh_folder(target):
     target.mkdir(parents=True)
 
 
-def _unpack(archive, target):
-    """Unpacks a zip or tar archive into an empty `target`, refusing any member that escapes it, is a link or is special.
+def unpack(archive, target):
+    """Unpacks a zip or tar archive into an empty `target`, refusing any member that escapes it, is a link or special.
 
-    Every member is checked before anything is written, so a refused archive leaves nothing behind.
+    Every member is checked before anything is written, so a refused archive leaves nothing behind. A project's
+    prepare function calls this to turn an archive in raw/ into the unpacked copy in prepared/.
     """
+    archive, target = Path(archive), Path(target)
     if zipfile.is_zipfile(archive):
         with zipfile.ZipFile(archive) as bundle:
             _vet_zip(target, bundle)
             _fresh_folder(target)
             bundle.extractall(target)
-    else:
-        with tarfile.open(archive) as bundle:
-            _vet_tar(target, bundle)
-            _fresh_folder(target)
-            if hasattr(tarfile, "data_filter"):           # Python 3.12+ (and security releases): the safe "data" filter
-                bundle.extractall(target, filter="data")
-            else:
-                bundle.extractall(target)
-
-
-def _unpacked_digest(target):
-    """Returns the archive checksum recorded in target's .unpacked marker, or None when there is no usable marker."""
-    try:
-        found = _MARKER_DIGEST.search((Path(target) / READY_MARKER).read_text(encoding="utf-8"))
-    except OSError:
-        return None
-    return found.group(1) if found else None
-
-
-def _check_name(name):
-    """Raises ValueError unless `name` is one plain folder name (it is used to build, and to delete, a work folder).
-
-    Refused: empty, "." and "..", a slash, backslash or colon (separators and drive letters), NUL, and whitespace at either
-    end. The dataset checker that runs before a run applies the same rule to the name in the specification.
-    """
-    if name in ("", ".", "..") or name != name.strip() or re.search(r"[\\/:\x00]", name):
-        raise ValueError(f"dataset name {name!r} must be one plain folder name")
-
-
-def _plain_relative(name):
-    """Tells whether a file name listed in a source note is a plain relative path that stays inside the dataset.
-
-    False for an absolute path, a drive letter or any colon, a backslash, NUL, a ".." part, an empty part (a leading,
-    trailing or doubled slash), and whitespace at either end of the name or of any part. The same rule is in the dataset checker.
-    """
-    if name != name.strip() or re.search(r"[\\:\x00]", name):
-        return False
-    return all(part and part != ".." and part == part.strip() for part in name.split("/"))
-
-
-def _escapes(base, path):
-    """Tells whether `path`, after following links, lies outside the folder `base`."""
-    root, resolved = Path(base).resolve(), Path(path).resolve()
-    return resolved != root and root not in resolved.parents
-
-
-def _verify_against_note(target, digests=None, warn_if_missing=True):
-    """Raises ChecksumMismatch when a dataset that has a source note does not match it.
-
-    A dataset with no note still passes, but it was not checked, so this warns (UserWarning) unless warn_if_missing is
-    False. `digests` maps a file name to a checksum already computed, so a large archive is not read twice.
-    """
-    manifest, _, _ = _manifest_target(target)
-    if manifest.is_file():
-        problems = check_manifest(target, digests)
-        if problems:
-            raise ChecksumMismatch(f"{Path(target).name} does not match its source note {manifest.name}: " + "; ".join(problems))
-    elif warn_if_missing:
-        warnings.warn(f"{Path(target).name} has no source note ({manifest.name}), so its files were loaded without a checksum "
-                      f"check. Write one with datastore.write_manifest.", UserWarning, stacklevel=3)
-
-
-def ensure_local_copy(name, data_root, work_dir, expected_sha256=None):
-    """Returns a readable folder for a kept dataset, unpacking an archive into work_dir when there is one.
-
-    A kept dataset that has a source note is checked against it on every call: a changed, missing or unlisted file raises
-    ChecksumMismatch naming the file. A dataset with no note still loads (datacheck warns about the missing note), and
-    expected_sha256, when given, is checked against the archive as well. An archive is unpacked into a clean
-    work_dir/<name> again whenever its checksum differs from the one the .unpacked marker recorded.
-
-    Raises DatasetMissing when it is not there (it never downloads), ChecksumMismatch for a wrong archive or folder,
-    and ValueError for an archive that would write outside work_dir or holds a link or special file.
-    """
-    _check_name(name)
-    data_root, work_dir = Path(data_root), Path(work_dir)
-    # 1. A kept archive: check it, then unpack it onto the machine's disk unless the same archive is unpacked already
-    archive = find_archive(name, data_root)
-    if archive is not None:
-        digest = sha256_of(archive)
-        if expected_sha256 is not None and digest != expected_sha256:
-            raise ChecksumMismatch(f"{archive.name} does not match the expected checksum")
-        _verify_against_note(archive, {archive.name: digest}, warn_if_missing=expected_sha256 is None)
-        target = work_dir / name
-        if _unpacked_digest(target) != digest:
-            _unpack(archive, target)
-            (target / READY_MARKER).write_text(f"unpacked sha256={digest}\n", encoding="utf-8")
         return target
-    # 2. A kept folder: check it and read it where it is
-    folder = data_root / name
-    if folder.is_dir() and any(folder.iterdir()):
-        _verify_against_note(folder)
-        return folder
-    # 3. Nothing kept: say how to add it, and never download
-    raise DatasetMissing(
-        f"dataset {name!r} is set to store mode but is not in {data_root}. Put it there once (a person downloads it if it "
-        f"needs a login, or keep_copy() saves a fetched one); it is never downloaded during a run in store mode.")
-
-
-def resolve(name, mode, data_root, work_dir, fetch=None, expected_sha256=None):
-    """Returns a readable folder for dataset `name` under its mode.
-
-    store: the kept copy in data_root, verified against its source note when it has one (an archive is unpacked into
-           work_dir); never calls fetch.
-    fetch: fetch(folder) downloads into work_dir/name once; data_root is never written.
-    """
-    if mode not in MODES:
-        raise ValueError(f"data mode {mode!r} must be one of {MODES}")
-    if mode == "store":
-        return ensure_local_copy(name, data_root, work_dir, expected_sha256)
-    if fetch is None:
-        raise ValueError("fetch mode needs a fetch function")
-    target = Path(work_dir) / name
-    if not (target / FETCHED_MARKER).exists():  # the marker is written only after a complete download
-        fetch(target)
-        target.mkdir(parents=True, exist_ok=True)
-        (target / FETCHED_MARKER).write_text("fetched\n")
+    with tarfile.open(archive) as bundle:
+        _vet_tar(target, bundle)
+        _fresh_folder(target)
+        if hasattr(tarfile, "data_filter"):           # Python 3.12+ (and security releases): the safe "data" filter
+            bundle.extractall(target, filter="data")
+        else:
+            bundle.extractall(target)
     return target
 
 
-def _files_under(folder):
-    """Returns the dataset's files as sorted relative POSIX names, leaving out the manifest and the markers."""
-    names = [p.relative_to(folder).as_posix() for p in Path(folder).rglob("*") if p.is_file()]
-    return sorted(n for n in names if n not in _MARKERS and n.rsplit("/", 1)[-1].lower() not in _SYSTEM_FILES)
+# --- Downloading what a fetch note lists ---
 
 
-def _manifest_target(target):
-    """Returns (manifest path, base folder, file names) for a dataset folder or a single archive file."""
-    target = Path(target)
-    if target.is_dir():
-        return target / MANIFEST_NAME, target, _files_under(target)
-    stem = target.name
-    for suffix in ARCHIVE_SUFFIXES:
-        if stem.endswith(suffix):
-            stem = stem[: -len(suffix)]
-            break
-    return target.with_name(f"{stem}.{MANIFEST_NAME}"), target.parent, [target.name]
+def _http_download(url, destination):
+    """Downloads `url` to `destination`, refusing any scheme but http and https. The only code here that uses the network."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in _SCHEMES:
+        raise ValueError(f"the source note's link {url!r} is not an http or https address, so it was not opened")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with urllib.request.urlopen(url) as response, open(destination, "wb") as handle:  # noqa: S310 - scheme checked above
+        shutil.copyfileobj(response, handle)
 
 
-def write_manifest(target, source, licence, acquired_by, credentials_needed=False, today=None):
-    """Writes the source note for a dataset folder (<folder>/source.md) or an archive (<name>.source.md).
+def download_plan(note):
+    """Pairs each of a fetch note's links with the file of raw/ it provides, as [(url, name inside raw/)].
 
-    It records the origin, licence, date, who acquired it and a SHA-256 for every file. Never put a username, password
-    or token in `source`; say only that credentials were needed.
+    The pairing and its checks live in sourcenote.plan_downloads, so the dataset checker reports exactly what a run
+    would stop on. Raises NoteDisagreement with every problem the note has, before anything is downloaded, so a note
+    that does not add up costs no bandwidth.
     """
-    manifest, base, names = _manifest_target(target)
-    day = today or datetime.date.today().isoformat()
-    login = "yes (held by the person who downloaded it, never stored)" if credentials_needed else "no"
-    lines = [f"# {Path(target).name}", "", f"- source: {source}", f"- licence: {licence}", f"- acquired: {day} by {acquired_by}",
-             f"- credentials needed: {login}", "", "## Files", ""]
-    lines += [f"- {name}  sha256={sha256_of(base / name)}" for name in names]
-    manifest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    plan, problems = sourcenote.plan_downloads(note)
+    if problems:
+        raise NoteDisagreement(f"dataset {note.dataset.name!r} cannot be fetched from {note.path.name}: "
+                               + " ".join(problems))
+    return plan
 
 
-def _read_note(manifest):
-    """Returns (entries, problems) from a source note: (name, digest) for each valid file line, and a sentence for each malformed one.
+def _fetch_into(raw, note, fetch, download):
+    """Fills an empty raw/ in fetch mode, leaving nothing behind when anything goes wrong.
 
-    A line that starts with "- " and contains "sha256=" must match the one file-line format; any other line is prose. A
-    line in the right format whose name is not a plain relative path is a problem too, and is not returned as an entry.
+    With a project `fetch` function the links are handed to it, because the source is not a plain file link (a public
+    Drive folder read with gdown, a torchvision dataset); it must leave the files the note lists in raw/. Otherwise
+    each link is downloaded to a .part file, checked against the note, and only then renamed into place.
     """
-    entries, problems = [], []
-    for number, line in enumerate(manifest.read_text(encoding="utf-8").splitlines(), start=1):
-        match = _FILE_LINE.fullmatch(line)
-        if match and not _plain_relative(match["name"]):
-            problems.append(_UNSAFE_NAME.format(manifest=manifest.name, name=match["name"]))
-        elif match:
-            entries.append((match["name"], match["digest"]))
-        elif line.startswith("- ") and "sha256=" in line:
-            problems.append(f"line {number} of {manifest.name} ({line!r}) is not in the form {_LINE_FORMAT}, so it checks nothing")
-    return entries, problems
+    raw.mkdir(parents=True, exist_ok=True)
+    try:
+        if fetch is not None:
+            fetch(raw, note.downloads)
+            return
+        expected = {name: digest for name, digest, _size in note.files}
+        for url, name in download_plan(note):
+            part = raw / f"{name}{_PART_SUFFIX}"
+            (download or _http_download)(url, part)
+            if sourcenote.sha256_of(part) != expected[name]:
+                raise ChecksumMismatch(
+                    f"the file {name} downloaded from {sourcenote.without_secrets(url)} does not match the checksum "
+                    f"in {note.path.name}. The "
+                    f"source may have republished it: check the source, then rewrite the note with "
+                    f"'colabtool datarecord' if the new file is the one you want.")
+            part.replace(raw / name)
+    except BaseException:
+        _empty(raw)                                             # a half-filled raw/ would fail every later check
+        raise
 
 
-def check_manifest(target, digests=None):
-    """Returns a list of problems (empty when every recorded file is present and unchanged and every dataset file is listed).
+def _empty(folder):
+    """Removes every file and folder under `folder`, leaving it there and empty."""
+    for leftover in sorted(Path(folder).rglob("*"), reverse=True):
+        leftover.unlink() if leftover.is_file() else leftover.rmdir()
 
-    Problems: no source note; a malformed file line; a note that lists no files (it would verify nothing); a listed file
-    that is missing or has changed; a file of the dataset that the note does not list. `digests` optionally maps a file
-    name to a checksum already computed, to avoid reading a large file twice.
+
+def _copy_raw(source, target):
+    """Copies a dataset's raw/ from Drive onto this machine's disk, skipping the copy when it is already there."""
+    if sourcenote.files_under(target) and _same_files(source, target):
+        return target
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(source, target)
+    return target
+
+
+def _sizes(folder):
+    """Returns {relative file name: size in bytes} for every file under `folder`."""
+    folder = Path(folder)
+    return {name: (folder / name).stat().st_size for name in sourcenote.files_under(folder)}
+
+
+def _same_files(source, target):
+    """Tells whether two folders hold the same relative file names at the same sizes (a cheap 'already copied')."""
+    return _sizes(source) == _sizes(target)
+
+
+def _prepared_files(prepared):
+    """The files of prepared/ that the project built, leaving out our own completion marker."""
+    return [n for n in sourcenote.files_under(prepared) if n != BUILT_MARKER]
+
+
+def _built_from(note):
+    """A short fingerprint of the raw/ files a prepared copy was built from: the note's names and checksums."""
+    listing = "\n".join(f"{name} {digest}" for name, digest, _size in sorted(note.files))
+    return hashlib.sha256(listing.encode("utf-8")).hexdigest()
+
+
+def _prepare_into(raw, prepared, prepare, on_colab, note):
+    """Builds prepared/ from raw/ when it is missing, stale or half-built, and keeps it only while it is small.
+
+    A complete build leaves BUILT_MARKER holding the fingerprint of the raw/ files it was built from. prepared/ is
+    rebuilt whenever that marker is absent (so a build that failed part way through is never used) or names a
+    different fingerprint (so a dataset that was recorded again is never read from the previous version). The marker
+    is written last, so an interrupted build cannot look finished.
     """
-    # 1. Read the note's file lines
-    manifest, base, names = _manifest_target(target)
-    if not manifest.is_file():
-        return [f"{manifest.name} is missing"]
-    entries, problems = _read_note(manifest)
-    if not entries:
-        problems.append(f"{manifest.name} lists no files, so it verifies nothing")
-    # 2. Check that every listed file is there, inside the dataset and unchanged
-    known = digests or {}
-    listed = set()
-    for name, digest in entries:
-        path = base / name
-        if _escapes(base, path):                  # a link inside the dataset that leads out of it
-            problems.append(_UNSAFE_NAME.format(manifest=manifest.name, name=name))
-            continue
-        listed.add(PurePosixPath(name).as_posix())
-        if not path.is_file():
-            problems.append(f"{name} is missing")
-        elif (known.get(name) or sha256_of(path)) != digest:
-            problems.append(f"{name} has changed since it was recorded")
-    # 3. Report every dataset file the note does not list
-    problems += [f"{name} is in the dataset but not listed in {manifest.name}"
-                 for name in names if name not in listed and (base / name).is_file()]
-    return problems
+    want = _built_from(note)
+    marker = prepared / BUILT_MARKER
+    existing = _prepared_files(prepared)
+    if existing:
+        # Judge the size of what is already there before deciding to rebuild, so a set that is far too large for
+        # this computer is refused at once rather than built again first.
+        _check_prepared_size(len(existing), prepared, on_colab, rebuilt=False)
+        if marker.is_file() and marker.read_text(encoding="utf-8").strip() == want:
+            return prepared
+    if prepared.exists():
+        shutil.rmtree(prepared)          # derived from raw/, so a stale or half-built copy loses nothing
+    prepared.mkdir(parents=True, exist_ok=True)
+    prepare(raw, prepared)
+    _check_prepared_size(len(_prepared_files(prepared)), prepared, on_colab, rebuilt=True)
+    marker.write_text(want + "\n", encoding="utf-8")
+    return prepared
 
 
-def keep_copy(name, work_dir, data_root, source, licence, acquired_by, credentials_needed=False, archive=False, today=None):
-    """Keeps a fetched dataset by copying it into the data folder, with its source note; use only when a person says to.
+def _check_prepared_size(count, prepared, on_colab, rebuilt):
+    """Raises PreparedTooLarge when prepared/ holds too many files for this computer, removing a copy just built."""
+    if on_colab or count < PREPARED_FILE_LIMIT:
+        return
+    if rebuilt:
+        shutil.rmtree(prepared, ignore_errors=True)   # derived from raw/, so removing it loses nothing
+    raise PreparedTooLarge(
+        f"preparing {prepared.parent.name} leaves {count} files in prepared/, at or above the limit of "
+        f"{PREPARED_FILE_LIMIT} that this computer keeps, because every one of them is a file Google Drive has to "
+        f"sync. Run this on a Colab machine, which prepares the dataset on its own disk, or prepare fewer files.")
 
-    With archive=True the copy is one zip file (smaller to store). Returns the new folder or zip path. Raises
-    DatasetMissing when the dataset was never fetched and FileExistsError when anything is already kept under the name:
-    a folder, a file, or an archive of any supported kind.
+
+def resolve(name, mode, data_root, work_dir, *, fetch=None, prepare=None, download=None, on_colab=None,
+            full_check=False):
+    """Returns the Dataset a run should read, after making sure the files are there and match the source note.
+
+    `mode` is what the caller believes the mode to be, from the experiment specification's [data] mode or the
+    --data-mode flag; None means "whatever the note says". The note decides, so a disagreement raises
+    ModeDisagreement naming both instead of letting a project change mode without anyone noticing.
+
+    `on_colab` defaults to asking the machine (paths.is_colab), so a run never has to be told which machine it is
+    on: that is what keeps a Colab machine out of Drive's data/, and no caller can forget to pass it.
+
+    A dataset a project's own `fetch` has just filled is hashed in full, whatever its file sizes, because nothing on
+    this machine has hashed it yet; a mismatch empties raw/ so the next run fetches again. Afterwards the ordinary
+    session rule applies, where a file at or above sourcenote.LARGE_FILE_BYTES is checked against its recorded size
+    until `full_check` asks for the hash again.
+
+    Raises sourcenote.NoteMissing for a dataset with no note, DatasetMissing for a store-mode dataset whose raw/ is
+    empty, ChecksumMismatch when raw/ does not match the note, NoteDisagreement for a fetch note whose links and
+    file list disagree, and PreparedTooLarge when prepared/ is too big to keep on this computer.
     """
-    # 1. Refuse when there is nothing fetched, or when a copy is already kept under the name in any form
-    source_dir = Path(work_dir) / name
-    if not source_dir.is_dir():
-        raise DatasetMissing(f"dataset {name!r} has not been fetched into {work_dir}, so there is nothing to keep")
-    data_root = Path(data_root)
-    destination = data_root / (f"{name}.zip" if archive else name)
-    if (data_root / name).exists() or any((data_root / f"{name}{suffix}").exists() for suffix in ARCHIVE_SUFFIXES):
-        raise FileExistsError(f"a kept copy of {name!r} already exists in {data_root}")
-    # 2. Copy it as one zip or as a folder, leaving our marker files behind
-    data_root.mkdir(parents=True, exist_ok=True)
-    if archive:
-        with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as bundle:
-            for relative in _files_under(source_dir):
-                bundle.write(source_dir / relative, relative)
+    paths.check_plain_name(name, "dataset name")
+    on_colab = paths.is_colab() if on_colab is None else on_colab
+    if mode is not None and mode not in MODES:
+        raise ValueError(f"data mode {mode!r} must be one of {MODES}")
+    drive = Path(data_root) / name
+    note = sourcenote.read_note(drive)
+    if mode is not None and mode != note.mode:
+        raise ModeDisagreement(
+            f"dataset {name!r} is asked for in {mode!r} mode but its {sourcenote.NOTE_NAME} says {note.mode!r}. The "
+            f"note decides, so change the note or the experiment specification; a run never flips a dataset's mode.")
+    folder = (Path(work_dir) / name) if on_colab else drive
+    raw, prepared = folder / sourcenote.RAW, folder / sourcenote.PREPARED
+    just_fetched = False
+    if sourcenote.files_under(drive / sourcenote.RAW):
+        if on_colab:
+            _copy_raw(drive / sourcenote.RAW, raw)        # on this computer raw/ is already where a run reads it
+    elif note.mode == "fetch":
+        _fetch_into(raw, note, fetch, download)
+        # The links this module downloads are checked file by file as they arrive; what a project's own fetch wrote
+        # has never been hashed on this machine, so its size is not evidence, however large the file is.
+        just_fetched = fetch is not None
     else:
-        shutil.copytree(source_dir, destination, ignore=shutil.ignore_patterns(*_MARKERS))
-    # 3. Record where it came from, with a checksum for every file
-    write_manifest(destination, source, licence, acquired_by, credentials_needed, today)
-    return destination
+        raise DatasetMissing(
+            f"dataset {name!r} is in store mode but {drive / sourcenote.RAW} holds no files. Put the dataset's files "
+            f"there once, exactly as the source delivers them (the person who holds the login downloads it), then "
+            f"record them with 'colabtool datarecord --artifacts <dir> --dataset {name}'. A run never downloads a "
+            f"store-mode dataset.")
+    # The note lives in Drive; on a Colab machine it is read against the machine's own copy of raw/
+    here = note if folder == drive else replace(note, dataset=folder)
+    problems = sourcenote.verify(folder, here, full=full_check or just_fetched)
+    if problems:
+        if just_fetched:
+            _empty(raw)            # as a failed download does, so the next run fetches again instead of reading it
+        raise ChecksumMismatch(f"dataset {name!r} does not match {note.path.name}: " + " ".join(problems))
+    if prepare is not None:
+        _prepare_into(raw, prepared, prepare, on_colab, here)
+    return Dataset(name=name, folder=folder, raw=raw, prepared=prepared)

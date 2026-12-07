@@ -40,7 +40,7 @@ def tiny_args(tmp_path, *extra):
 def test_tiny_run_writes_scores_model_and_done(tmp_path):
     images, centres, names = synthetic_patches()
     metrics = train.run(tiny_args(tmp_path), images, centres, names, list(range(6)), [6, 7], say=lambda m: None)
-    run_dir = tmp_path / "scratch" / "smoke-001"
+    run_dir = tmp_path / "scratch" / "cells" / "smoke-001"
     for name in ("metrics.json", "DONE", "best.pt", "best.json", "heartbeat.json", "model/weights.pt", "model/model.json"):
         assert (run_dir / name).is_file(), name
     saved = json.loads((run_dir / "metrics.json").read_text())
@@ -55,11 +55,11 @@ def test_resumed_run_ends_with_the_same_weights(tmp_path):
     train.run(straight, images, centres, names, list(range(8)), [0], say=lambda m: None)
     first = tiny_args(tmp_path / "b", "--max-steps", "2", "--epochs", "1")
     train.run(first, images, centres, names, list(range(8)), [0], say=lambda m: None)
-    (tmp_path / "b" / "scratch" / "smoke-001" / "DONE").unlink()
+    (tmp_path / "b" / "scratch" / "cells" / "smoke-001" / "DONE").unlink()
     resumed = tiny_args(tmp_path / "b", "--max-steps", "4", "--epochs", "1")
     train.run(resumed, images, centres, names, list(range(8)), [0], say=lambda m: None)
-    a = torch.load(runlib.checkpoint_path(tmp_path / "a" / "scratch" / "smoke-001" / "checkpoints", 4), weights_only=True)
-    b = torch.load(runlib.checkpoint_path(tmp_path / "b" / "scratch" / "smoke-001" / "checkpoints", 4), weights_only=True)
+    a = torch.load(runlib.checkpoint_path(tmp_path / "a" / "scratch" / "cells" / "smoke-001" / "checkpoints", 4), weights_only=True)
+    b = torch.load(runlib.checkpoint_path(tmp_path / "b" / "scratch" / "cells" / "smoke-001" / "checkpoints", 4), weights_only=True)
     for key in a["model"]:
         assert torch.allclose(a["model"][key].float(), b["model"][key].float(), atol=1e-6), key
 

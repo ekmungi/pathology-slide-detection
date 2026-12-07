@@ -1,15 +1,23 @@
 """Where things live: one function per folder, so code, notebooks and tools never build paths by hand.
 
 Three places hold one project: the vault (notes), this code folder (synced with GitHub) and the artifacts folder
-(synced with Google Drive). Artifacts are everything that is not code: data/, scratch/ and exp-NNN/run-NNN/.
+(synced with Google Drive). Artifacts are everything that is not code, in four folders and one map:
+
+    project.md                            written by `colabtool map`, never by hand
+    data/<dataset>/{source.md,raw,prepared}
+    experiments/[<target>/]exp-NNN/run-NNN
+    exports/[<target>/]{models/<model id>,inferra}
+    scratch/[<target>/]                   smoke runs, notebook output, throwaway figures
+
 On this computer that folder is C:\\Users\\<you>\\ResearchArtifacts\\<project>; on Colab it is the same folder as
-seen through the mounted Drive.
+seen through the mounted Drive. A target is one detection task in a project that has several (cells, plaques,
+colonies); a project with one task leaves TARGETS empty and has no target level.
 
 Reads: the environment variables ARTIFACT_ROOT, DRIVE_ARTIFACTS_DIR and WORK_DATA_DIR when set, whether /content
 exists (only a Colab machine has it), and which folders exist on Drive and in the home folder.
 Writes or returns: folder paths only; it creates no folder and writes no file.
-Used by: train.py, run_eval.py, data.py, both notebooks, tools/run_notebook_local.py, and tests/test_paths.py,
-test_notebook_setup.py and test_parity.py.
+Used by: train.py, run_eval.py, data.py, datastore.py, both notebooks, tools/run_notebook_local.py, and
+tests/test_paths.py, test_notebook_setup.py and test_parity.py.
 """
 import os
 import re
@@ -24,9 +32,35 @@ ARTIFACTS_PARENT = "ResearchArtifacts"
 # Where the mounted Drive appears on a Colab machine.
 DRIVE_MOUNT = Path("/content/drive")
 
+# The detection tasks of this project, as lowercase names. Each one is a folder level inside experiments/,
+# exports/ and scratch/. Cells and plaques have code here; colonies and viruses are built on their own branches
+# and already have runs in the artifacts folder, so their names are listed for the paths to resolve.
+TARGETS = ("cells", "plaques", "colonies", "viruses")
+
+# The four folders directly below the artifacts root, plus the generated map; `colabtool lint` reports anything else.
+DATA, EXPERIMENTS, EXPORTS, SCRATCH = "data", "experiments", "exports", "scratch"
+PROJECT_MAP = "project.md"
+TOP_LEVEL = (PROJECT_MAP, DATA, EXPERIMENTS, EXPORTS, SCRATCH)
+
 # Experiment folders are exp-NNN or the throwaway "scratch"; run folders are run-NNN or smoke-NNN.
 EXP_PATTERN = re.compile(r"^(exp-\d{3}|scratch)$")
 RUN_PATTERN = re.compile(r"^(run|smoke)-\d{3}$")
+# A target is one lowercase folder name. Checked even for a target the project lists, because these names become
+# path parts and a name such as ".." would build a path outside the artifacts folder.
+TARGET_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$", re.ASCII)
+# A dataset name or a model id is one plain folder name: it may hold letters, digits, dots, hyphens and
+# underscores, but not a separator, a drive letter, a leading dot (so "." and ".." are refused) or a space at
+# either end.
+PLAIN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", re.ASCII)
+
+
+def is_colab():
+    """Tells whether this is a Colab machine: only one has /content.
+
+    The one place that answers the question, so the data store and the entry points never disagree about which
+    machine they are on. A rented machine works on its own disk and never writes the Drive copy of data/.
+    """
+    return os.path.isdir("/content")
 
 
 def project_root():
@@ -62,7 +96,7 @@ def artifact_root(environ=None, on_colab=None, mount=DRIVE_MOUNT, home=None):
     if environ.get("ARTIFACT_ROOT"):
         return Path(environ["ARTIFACT_ROOT"])
     # 2. On Colab: the Drive folder, or the machine's own disk when Drive is not mounted
-    on_colab = os.path.isdir("/content") if on_colab is None else on_colab
+    on_colab = is_colab() if on_colab is None else on_colab
     if on_colab:
         synced = drive_artifacts_dir(environ, mount)
         return synced if synced else Path("/content/artifacts")
@@ -71,19 +105,48 @@ def artifact_root(environ=None, on_colab=None, mount=DRIVE_MOUNT, home=None):
     return shared if shared.is_dir() else project_root() / "artifacts"
 
 
-def work_data_dir(environ=None, on_colab=None, home=None):
-    """Returns the folder on the machine's own disk where datasets are downloaded or unpacked for a session.
+def work_data_dir(environ=None, on_colab=None, mount=DRIVE_MOUNT, home=None):
+    """Returns the folder a session reads and writes datasets in.
 
-    Order: the WORK_DATA_DIR environment variable; /content/data on Colab; otherwise <home>/.cache/research-data/<project>.
-    It is deliberately outside the artifacts folder, so nothing in it is synced with Drive.
+    Order: the WORK_DATA_DIR environment variable; /content/data on Colab, the machine's own disk; otherwise the
+    artifacts folder's data/. This computer keeps its only copy of a dataset in the artifacts folder, so that one
+    organised place holds everything a project produces and nothing sits in an unsynced cache elsewhere; a Colab
+    machine still works on its own disk and never writes Drive's data/ (datastore.py enforces that).
     """
     environ = os.environ if environ is None else environ
     if environ.get("WORK_DATA_DIR"):
         return Path(environ["WORK_DATA_DIR"])
-    on_colab = os.path.isdir("/content") if on_colab is None else on_colab
+    on_colab = is_colab() if on_colab is None else on_colab
     if on_colab:
         return Path("/content/data")
-    return Path(home or Path.home()) / ".cache" / "research-data" / PROJECT
+    return artifact_root(environ, on_colab, mount, home) / DATA
+
+
+def check_target(target):
+    """Returns `target` unchanged, or raises ValueError saying why it is not a usable target.
+
+    None means "no target level". Any other value is refused when the project lists no targets, when it is not one
+    lowercase plain name, and when the project's TARGETS does not hold it, in that order.
+    """
+    if target is None:
+        return None
+    if not TARGETS:
+        raise ValueError(f"this project has no targets, so target {target!r} cannot be used; "
+                         f"list the project's targets in TARGETS in paths.py, or leave the target out")
+    if not isinstance(target, str) or not TARGET_PATTERN.match(target):
+        raise ValueError(f"target {target!r} must be one name of lowercase letters, digits and hyphens, "
+                         f"starting with a letter or digit, because it becomes a folder name")
+    if target not in TARGETS:
+        raise ValueError(f"target {target!r} is not one of this project's targets {TARGETS}")
+    return target
+
+
+def check_plain_name(name, what):
+    """Returns `name` unchanged, or raises ValueError unless it is one plain folder name; `what` names it in the message."""
+    if not isinstance(name, str) or not PLAIN_NAME.match(name):
+        raise ValueError(f"{what} {name!r} must be one plain folder name of letters, digits, dots, hyphens and "
+                         f"underscores, starting with a letter or digit (no separator, drive letter or outer space)")
+    return name
 
 
 def check_names(exp, run_id):
@@ -97,22 +160,83 @@ def check_names(exp, run_id):
         raise ValueError("smoke runs live in scratch, and real runs live in an exp-NNN folder")
 
 
-def exp_dir(exp, root=None):
-    """Returns <root>/<exp>."""
-    return Path(root or artifact_root()) / exp
+def _level(folder, root, target):
+    """Returns <root>/<folder>[/<target>] after checking the target. The one place the target level is added."""
+    base = Path(root or artifact_root()) / folder
+    checked = check_target(target)
+    return base / checked if checked else base
 
 
-def run_dir(exp, run_id, root=None):
-    """Returns <root>/<exp>/<run_id> after checking the names."""
-    check_names(exp, run_id)
-    return exp_dir(exp, root) / run_id
+def experiments_dir(root=None, *, target=None):
+    """Returns <root>/experiments[/<target>], which holds the exp-NNN folders."""
+    return _level(EXPERIMENTS, root, target)
+
+
+def exports_dir(root=None, *, target=None):
+    """Returns <root>/exports[/<target>], which holds models/ and inferra/."""
+    return _level(EXPORTS, root, target)
+
+
+def scratch_dir(root=None, *, target=None):
+    """Returns <root>/scratch[/<target>], which holds smoke runs, notebook output and throwaway figures."""
+    return _level(SCRATCH, root, target)
 
 
 def data_dir(root=None):
-    """Returns <root>/data, where datasets and caches go."""
-    return Path(root or artifact_root()) / "data"
+    """Returns <root>/data, the parent of every dataset folder. It has no target level: a dataset is shared."""
+    return Path(root or artifact_root()) / DATA
 
 
-def figure_dir(notebook, root=None):
-    """Returns <root>/scratch/figures/<notebook>, where an exploration notebook saves its pictures."""
-    return Path(root or artifact_root()) / "scratch" / "figures" / notebook
+def exp_dir(exp, root=None, *, target=None):
+    """Returns the folder of one experiment: <root>/experiments[/<target>]/<exp>, or <root>/scratch[/<target>].
+
+    `exp` is kept as the caller's word for "which experiment", so "scratch" still means the throwaway folder, which
+    now sits at the top level beside experiments/ instead of inside it.
+    """
+    if exp == SCRATCH:
+        return scratch_dir(root, target=target)
+    return experiments_dir(root, target=target) / exp
+
+
+def run_dir(exp, run_id, root=None, *, target=None):
+    """Returns <exp folder>/<run_id> after checking that the two names are valid and fit together."""
+    check_names(exp, run_id)
+    return exp_dir(exp, root, target=target) / run_id
+
+
+def figure_dir(notebook, root=None, *, target=None):
+    """Returns <root>/scratch[/<target>]/figures/<notebook>, where an exploration notebook saves its pictures."""
+    return scratch_dir(root, target=target) / "figures" / notebook
+
+
+def notebook_out_dir(root=None, *, target=None):
+    """Returns <root>/scratch[/<target>]/notebook-out, where a notebook run locally saves its executed copy."""
+    return scratch_dir(root, target=target) / "notebook-out"
+
+
+def model_export_dir(model_id, root=None, *, target=None):
+    """Returns <root>/exports[/<target>]/models/<model id>, where a trained model is packaged for use elsewhere.
+
+    A model id is <exp>-<run>, prefixed with the target in a project that has targets, as in plaques-exp-001-run-001.
+    """
+    return exports_dir(root, target=target) / "models" / check_plain_name(model_id, "model id")
+
+
+def inferra_export_dir(root=None, *, target=None):
+    """Returns <root>/exports[/<target>]/inferra: the pictures, case files and ground truth an Inferra project reads."""
+    return exports_dir(root, target=target) / "inferra"
+
+
+def dataset_dir(name, root=None):
+    """Returns <root>/data/<name>, which holds source.md, raw/ and prepared/."""
+    return data_dir(root) / check_plain_name(name, "dataset name")
+
+
+def raw_dir(name, root=None):
+    """Returns <root>/data/<name>/raw: the files exactly as downloaded or delivered, and what source.md records."""
+    return dataset_dir(name, root) / "raw"
+
+
+def prepared_dir(name, root=None):
+    """Returns <root>/data/<name>/prepared: the unpacked or converted copy, rebuilt from raw/ and never recorded."""
+    return dataset_dir(name, root) / "prepared"

@@ -28,12 +28,13 @@ def well_counts(plaques, wells):
 def main(argv=None):
     """Computes the records, the assignment and the file text; writes or checks the file; returns the exit code."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data-dir", default=None, help="work data folder; defaults to the machine's work folder")
+    parser.add_argument("--data-dir", default=None,
+                        help="folder holding the dataset folders; defaults to the artifacts folder's data/")
     parser.add_argument("--check", action="store_true", help="compare with the committed file instead of writing it")
     args = parser.parse_args(argv)
     root = vacv.ensure_data(args.data_dir)
     records = []
-    for official in vacv.ZIPS:
+    for official in vacv.ARCHIVES:
         for name in vacv.list_photos(root, official):
             _, plaques, wells = vacv.read_photo(root, official, name)
             records.append((name, official, well_counts(plaques, wells)))

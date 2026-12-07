@@ -104,10 +104,14 @@ python baseline.py
 python train.py --spec specs/exp-002_slim-kongnet.toml --exp exp-002 --run-id run-001
 ```
 
-The first run downloads the CoNIC release (CC BY-NC-SA 4.0) to a cache folder outside the
-repository. Run outputs go to an artifacts folder outside the repository: metrics, checkpoints,
-the best model and a `DONE` marker. A run started again with the same run id resumes from its
-newest checkpoint.
+Everything that is not code lives in one artifacts folder outside the repository, which holds
+`data/`, `experiments/`, `exports/` and `scratch/`. Each dataset is a folder under `data/` with a
+`source.md` recording where it came from, its licence and a checksum for every file; a run checks
+every file against that note before it reads it, and the CoNIC release (CC BY-NC-SA 4.0) is held
+there rather than downloaded again each session. A run writes metrics, checkpoints, the best model
+and a `DONE` marker to `experiments/cells/exp-NNN/run-NNN`, and its packaged model to
+`exports/cells/models/cells-exp-NNN-run-NNN`. A run started again with the same run id resumes from
+its newest checkpoint.
 
 ## The second detector: viral plaques in VACVPlaque
 
@@ -149,7 +153,7 @@ of the well map. The peak threshold and spacing are chosen on the development ph
 
 ```
 python train.py --spec specs/plaques-exp-001_centre-area-unet.toml --exp plaques/exp-001 --run-id run-001
-python -m plaques.report --model <artifacts>/plaques/exp-001/run-001/model
+python -m plaques.report --model <artifacts>/exports/plaques/models/plaques-exp-001-run-001
 python -m plaques.export_cases --split test --out viewer/data/viral-plaques
 ```
 

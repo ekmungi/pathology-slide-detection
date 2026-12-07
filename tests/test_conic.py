@@ -53,9 +53,9 @@ def test_load_split_refuses_a_split_that_is_not_the_recorded_one():
 
 
 def test_release_split_matches_the_recorded_fingerprint():
-    folder = conic.paths.work_data_dir() / "conic"
+    folder = conic.paths.raw_dir(conic.NAME)
     if not (folder / "patch_info.csv").is_file():
-        pytest.skip("the CoNIC release is not in the work data folder (set WORK_DATA_DIR to its parent)")
+        pytest.skip(f"the CoNIC release is not in {folder}")
     assignment = conic.load_split(conic.read_patch_names(folder))
     assert len(assignment) == 4981
 

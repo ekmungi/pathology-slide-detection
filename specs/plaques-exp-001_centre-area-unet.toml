@@ -10,8 +10,9 @@ hypothesis = "On the development photos the plaque AP at IoU 0.5 (TP / (TP + FP 
 kind = "explore"   # one seed now; more seeds before any claim of a match
 
 [data]
-name = "VACVPlaque (211 phone photos of vaccinia plaque assays in 6-well plates, 3264 x 2448 pixels)"
-mode = "fetch"   # three zips (1.74 GB) downloaded from RODARE onto the machine's disk each session by plaques/vacv.py and checked by MD5
+name = "vacvplaque"   # the dataset folder under the artifacts folder's data/; its source.md holds the links and the checksums
+description = "VACVPlaque (211 phone photos of vaccinia plaque assays in 6-well plates, 3264 x 2448 pixels)"
+mode = "fetch"   # three published zips (1.74 GB) in the dataset's raw/, checked against the SHA-256 sums in its source.md
 source = "RODARE record 3003 (doi 10.14278/rodare.3003); licence CC BY 4.0; download approved by Anant on 2026-12-03"
 class = "public"
 split = "plaques/split.tsv, fixed by its SHA-256 in plaques/splits.py: the paper's 21 test photos are the held-out test; photos of the same plate as a test or development photo are excluded from training; 98 training, 36 development, 56 excluded"

@@ -84,7 +84,8 @@ def main(argv=None):
     """Command line entry point: scores the model folder on the test photos and writes the report once."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True, help="an exported model folder (model.json, weights.pt, detector.py)")
-    parser.add_argument("--data-dir", default=None, help="the folder that holds vacvplaque/; defaults to the work folder")
+    parser.add_argument("--data-dir", default=None,
+                        help="folder holding the dataset folders; defaults to the artifacts folder's data/")
     parser.add_argument("--out", default=None, help=f"defaults to <model>/../{REPORT_NAME}")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--again", action="store_true", help="read the test photos a second time (keeps the old report)")
