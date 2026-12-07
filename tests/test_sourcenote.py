@@ -411,3 +411,134 @@ def test_a_fetch_note_whose_link_carries_a_credential_is_reported_by_the_downloa
     assert plan == [] and len(problems) == 1
     assert "credential" in problems[0] and "store mode" in problems[0]
     assert "abc123" not in problems[0]          # the problem names the parameter, never the secret itself
+
+
+# --- Who follows the links: the data store, or the project's own fetch function ---
+
+
+def test_a_fetch_note_with_no_fetch_line_leaves_its_links_to_the_data_store(tmp_path):
+    """The notes written before this line existed stay valid, and they mean one link per file."""
+    folder = make_dataset(tmp_path, files=(("train.gz", b"one"),))
+    (folder / "source.md").write_text(
+        "# MNIST\n\n- source: https://example.test/mnist\n- mode: fetch\n- licence: CC0\n"
+        "- download: https://example.test/train.gz\n\n## Files\n\n"
+        f"- train.gz  sha256={sourcenote.sha256_of(folder / 'raw' / 'train.gz')}\n", encoding="utf-8")
+    note = sourcenote.read_note(folder)
+    assert note.fetch_by == "links" and note.problems == ()
+
+
+def test_a_fetch_note_can_say_its_links_are_for_the_projects_own_fetch_function(tmp_path):
+    """A source published as one Drive folder has no address per file, so the project's fetch function reads it."""
+    folder = make_dataset(tmp_path, files=(("train.gz", b"one"),))
+    (folder / "source.md").write_text(
+        "# MNIST\n\n- source: https://example.test/mnist\n- mode: fetch\n- fetch: project\n- licence: CC0\n"
+        "- download: https://drive.example.test/drive/folders/1a2b3c\n\n## Files\n\n"
+        f"- train.gz  sha256={sourcenote.sha256_of(folder / 'raw' / 'train.gz')}\n", encoding="utf-8")
+    note = sourcenote.read_note(folder)
+    assert note.fetch_by == "project" and note.problems == ()
+
+
+def test_a_fetch_line_the_reader_does_not_understand_is_reported(tmp_path):
+    folder = make_dataset(tmp_path, files=(("train.gz", b"one"),))
+    (folder / "source.md").write_text(
+        "# MNIST\n\n- source: https://example.test/mnist\n- mode: fetch\n- fetch: somehow\n- licence: CC0\n"
+        "- download: https://example.test/train.gz\n\n## Files\n\n"
+        f"- train.gz  sha256={sourcenote.sha256_of(folder / 'raw' / 'train.gz')}\n", encoding="utf-8")
+    note = sourcenote.read_note(folder)
+    assert note.fetch_by == "somehow"
+    assert len(note.problems) == 1 and "'somehow'" in note.problems[0]
+    assert "links" in note.problems[0] and "project" in note.problems[0]
+
+
+def test_a_store_note_never_says_who_follows_the_links(tmp_path):
+    """Nothing is downloaded in store mode, so the line is written only for a fetch note."""
+    folder = make_dataset(tmp_path, files=(("train.gz", b"one"),))
+    sourcenote.write_note(folder, source="https://example.test/mnist", licence="CC0", acquired_by="Tester")
+    assert "- fetch:" not in (folder / "source.md").read_text(encoding="utf-8")
+
+
+def test_a_fetch_note_written_the_ordinary_way_carries_no_fetch_line(tmp_path):
+    """One link per file is what a note has always meant, so the common note is unchanged by this line existing."""
+    folder = make_dataset(tmp_path, files=(("train.gz", b"one"),))
+    sourcenote.write_note(folder, source="https://example.test/mnist", licence="CC0", acquired_by="Tester",
+                          mode="fetch", downloads=("https://example.test/train.gz",))
+    assert "- fetch:" not in (folder / "source.md").read_text(encoding="utf-8")
+    assert sourcenote.read_note(folder).fetch_by == "links"
+
+
+def test_write_note_records_that_the_projects_own_fetch_function_follows_the_links(tmp_path):
+    folder = make_dataset(tmp_path, files=(("train.gz", b"one"),))
+    sourcenote.write_note(folder, source="https://example.test/mnist", licence="CC0", acquired_by="Tester",
+                          mode="fetch", fetch_by="project",
+                          downloads=("https://drive.example.test/drive/folders/1a2b3c",))
+    assert "- fetch: project\n" in (folder / "source.md").read_text(encoding="utf-8")
+    assert sourcenote.read_note(folder).fetch_by == "project"
+
+
+def test_write_note_refuses_a_fetch_value_it_does_not_know(tmp_path):
+    folder = make_dataset(tmp_path, files=(("train.gz", b"one"),))
+    with pytest.raises(ValueError, match="somehow"):
+        sourcenote.write_note(folder, source="https://example.test/mnist", licence="CC0", acquired_by="Tester",
+                              mode="fetch", fetch_by="somehow", downloads=("https://example.test/train.gz",))
+
+
+def test_write_note_refuses_to_say_the_project_fetches_a_store_dataset(tmp_path):
+    """Store mode downloads nothing, so a line about who follows the links would describe nothing."""
+    folder = make_dataset(tmp_path, files=(("train.gz", b"one"),))
+    with pytest.raises(ValueError, match="store"):
+        sourcenote.write_note(folder, source="https://example.test/mnist", licence="CC0", acquired_by="Tester",
+                              mode="store", fetch_by="project")
+
+
+def test_the_download_plan_does_not_pair_a_project_fetch_notes_links_with_its_files(tmp_path):
+    """The data store cannot name the files behind a folder link; the project's fetch function is what knows."""
+    folder = make_dataset(tmp_path, files=(("train.gz", b"one"), ("labels.gz", b"two")))
+    sourcenote.write_note(folder, source="https://example.test/mnist", licence="CC0", acquired_by="Tester",
+                          mode="fetch", fetch_by="project",
+                          downloads=("https://drive.example.test/drive/folders/1a2b3c",))
+    plan, problems = sourcenote.plan_downloads(sourcenote.read_note(folder))
+    assert plan == [] and len(problems) == 1
+    assert "fetch: project" in problems[0] and "fetch function" in problems[0]
+    assert "does not list" not in problems[0] and "no '- download:' line provides" not in problems[0]
+
+
+def test_a_fetch_value_the_reader_does_not_understand_is_still_paired_file_by_file(tmp_path):
+    """A typo must not buy a note its way past the pairing, so anything but 'project' is checked as before."""
+    folder = make_dataset(tmp_path, files=(("train.gz", b"one"),))
+    (folder / "source.md").write_text(
+        "# MNIST\n\n- source: https://example.test/mnist\n- mode: fetch\n- fetch: projekt\n- licence: CC0\n"
+        "- download: https://drive.example.test/drive/folders/1a2b3c\n\n## Files\n\n"
+        f"- train.gz  sha256={sourcenote.sha256_of(folder / 'raw' / 'train.gz')}\n", encoding="utf-8")
+    _plan, problems = sourcenote.plan_downloads(sourcenote.read_note(folder))
+    assert any("does not list" in problem for problem in problems)
+
+
+def test_a_project_fetch_notes_link_carrying_a_credential_is_still_reported(tmp_path):
+    """Skipping the pairing must not skip this: a synced note may hold no secret, whoever follows its links."""
+    folder = make_dataset(tmp_path, files=(("train.gz", b"one"),))
+    sourcenote.write_note(folder, source="https://example.test/mnist", licence="CC0", acquired_by="Tester",
+                          mode="fetch", fetch_by="project",
+                          downloads=("https://drive.example.test/drive/folders/1a2b3c?token=deadbeef",))
+    plan, problems = sourcenote.plan_downloads(sourcenote.read_note(folder))
+    assert plan == []
+    assert "credential" in problems[0] and "store mode" in problems[0]      # the credential comes first
+    assert all("deadbeef" not in problem for problem in problems)
+
+
+def test_credential_problems_names_every_link_that_carries_one_without_its_secret(tmp_path):
+    folder = make_dataset(tmp_path, files=(("train.gz", b"one"),))
+    sourcenote.write_note(folder, source="https://example.test/mnist", licence="CC0", acquired_by="Tester",
+                          mode="fetch", downloads=("https://example.test/a.gz?token=abc123",
+                                                   "https://example.test/b.gz",
+                                                   "https://someone:letmein@example.test/c.gz"))
+    problems = sourcenote.credential_problems(sourcenote.read_note(folder))
+    assert len(problems) == 2                                   # the plain link is not one of them
+    assert all("credential" in problem for problem in problems)
+    assert all("abc123" not in problem and "letmein" not in problem for problem in problems)
+
+
+def test_credential_problems_is_empty_when_no_link_carries_one(tmp_path):
+    folder = make_dataset(tmp_path, files=(("train.gz", b"one"),))
+    sourcenote.write_note(folder, source="https://example.test/mnist", licence="CC0", acquired_by="Tester",
+                          mode="fetch", downloads=("https://example.test/train.gz",))
+    assert sourcenote.credential_problems(sourcenote.read_note(folder)) == []

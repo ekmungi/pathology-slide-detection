@@ -1,5 +1,6 @@
 """Tests for conic.py: the grouped split, its fingerprint, centres from label maps and the disk targets."""
 import hashlib
+import sys
 
 import numpy as np
 import pytest
@@ -99,3 +100,60 @@ def test_dataset_yields_normalised_image_and_targets():
     assert float(y.sum()) == 21.0
     again, _ = dataset[0]
     assert bool((x == again).all())  # the same (seed, epoch, position) gives the same augmentation
+
+# --- Refilling raw/ from the release's Drive folder ---
+
+
+class FakeGdown:
+    """Stands in for the gdown package, recording the calls instead of reaching Google Drive."""
+
+    def __init__(self):
+        self.calls = []
+
+    def download_folder(self, url=None, output=None, quiet=None):
+        self.calls.append({"url": url, "output": output})
+
+
+def install_fake_gdown(monkeypatch):
+    """Puts a fake gdown where conic.fetch_conic's own `import gdown` will find it, and returns it."""
+    fake = FakeGdown()
+    monkeypatch.setitem(sys.modules, "gdown", fake)
+    return fake
+
+
+def test_fetch_asks_gdown_for_each_link_and_writes_straight_into_raw(tmp_path, monkeypatch):
+    """The release is one Drive folder whose six files sit side by side, and the note lists them without a folder
+    part, so the download has to land directly in raw/. Passing raw/ as gdown's output folder is what does that:
+    gdown puts a folder's files in the output folder itself and only nests when the Drive folder does.
+    """
+    fake = install_fake_gdown(monkeypatch)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    conic.fetch_conic(raw, ("https://drive.example.test/drive/folders/abc",))
+    assert [call["url"] for call in fake.calls] == ["https://drive.example.test/drive/folders/abc"]
+    assert [call["output"] for call in fake.calls] == [str(raw)]
+
+
+def test_fetch_follows_every_link_the_note_lists_in_order(tmp_path, monkeypatch):
+    fake = install_fake_gdown(monkeypatch)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    conic.fetch_conic(raw, ("https://drive.example.test/folders/one", "https://drive.example.test/folders/two"))
+    assert [call["url"] for call in fake.calls] == ["https://drive.example.test/folders/one",
+                                                    "https://drive.example.test/folders/two"]
+
+
+def test_fetch_refuses_a_note_that_lists_no_link(tmp_path, monkeypatch):
+    """Without a link there is nothing to follow, so the run stops here rather than leaving raw/ half filled."""
+    fake = install_fake_gdown(monkeypatch)
+    with pytest.raises(ValueError, match="download"):
+        conic.fetch_conic(tmp_path, ())
+    assert fake.calls == []
+
+
+def test_the_files_the_fetch_must_leave_are_the_ones_this_module_reads():
+    """conic.FILES names what load_arrays and read_patch_names open; the note lists those plus the release's own
+    README and licence text, and the data store checks every one of them against the note after a fetch.
+    """
+    assert set(conic.FILES) <= {"images.npy", "labels.npy", "patch_info.csv", "counts.csv", "README.txt",
+                                "by-nc-sa.md"}

@@ -167,12 +167,18 @@ def _fetch_into(raw, note, fetch, download):
     """Fills an empty raw/ in fetch mode, leaving nothing behind when anything goes wrong.
 
     With a project `fetch` function the links are handed to it, because the source is not a plain file link (a public
-    Drive folder read with gdown, a torchvision dataset); it must leave the files the note lists in raw/. Otherwise
-    each link is downloaded to a .part file, checked against the note, and only then renamed into place.
+    Drive folder read with gdown, a torchvision dataset); it must leave the files the note lists in raw/. A link that
+    carries a credential is refused first, on both paths. Otherwise each link is downloaded to a .part file, checked
+    against the note, and only then renamed into place.
     """
     raw.mkdir(parents=True, exist_ok=True)
     try:
         if fetch is not None:
+            # The built-in path refuses a credential-bearing link inside download_plan; this path has to refuse it
+            # too, or the one link a synced note must never hold would be handed to the project's fetch function.
+            if problems := sourcenote.credential_problems(note):
+                raise NoteDisagreement(f"dataset {note.dataset.name!r} cannot be fetched from {note.path.name}: "
+                                       + " ".join(problems))
             fetch(raw, note.downloads)
             return
         expected = {name: digest for name, digest, _size in note.files}

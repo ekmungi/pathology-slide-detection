@@ -10,8 +10,8 @@ kind = "explore"   # one seed now; three seeds before any claim of a match
 [data]
 name = "conic"   # the dataset folder under the artifacts folder's data/; its source.md holds the link and the checksums
 description = "CoNIC 2022 (Lizard patches, 256 x 256 pixels at 0.5 micrometres per pixel)"
-mode = "store"   # the release is published as a Drive folder read with gdown, not as one address per file, so the
-                 # files are held in the dataset's raw/ and a Colab machine copies them from Drive
+mode = "fetch"   # the release is published as one Drive folder, not as one address per file, so the note says the
+                 # project's own fetch function follows the link and conic.fetch_conic refills raw/ with gdown
 source = "the challenge organisers' public Google Drive folder, originally fetched with gdown; licence CC BY-NC-SA 4.0"
 class = "public"
 split = "rebuilt at run time by conic.load_split and checked against its recorded fingerprint: grouped by source image, stratified by cohort, 70/15/15 with seed 0; rounds use the development split; the held-out test split is read once, at the end of the project"

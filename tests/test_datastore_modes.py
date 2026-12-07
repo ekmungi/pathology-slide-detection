@@ -13,7 +13,7 @@ import sourcenote
 
 
 def make_dataset(data_root, name="toy", files=(("one.txt", b"one"), ("two.txt", b"two")), mode="store",
-                 downloads=(), licence="CC0", note=True):
+                 downloads=(), licence="CC0", note=True, fetch_by="links"):
     """Creates <data_root>/<name>/raw with `files`, and its source note unless note=False. Returns the folder."""
     folder = Path(data_root) / name
     (folder / "raw").mkdir(parents=True)
@@ -23,13 +23,15 @@ def make_dataset(data_root, name="toy", files=(("one.txt", b"one"), ("two.txt", 
         path.write_bytes(content)
     if note:
         sourcenote.write_note(folder, source="https://example.test/toy", licence=licence, acquired_by="Claude",
-                              mode=mode, downloads=downloads)
+                              mode=mode, fetch_by=fetch_by, downloads=downloads)
     return folder
 
 
-def note_only_dataset(data_root, name="toy", files=(("one.txt", b"one"),), downloads=(), licence="CC0"):
+def note_only_dataset(data_root, name="toy", files=(("one.txt", b"one"),), downloads=(), licence="CC0",
+                      fetch_by="links"):
     """Creates the dataset's note from a temporary raw/, then empties raw/ so a fetch has work to do."""
-    folder = make_dataset(data_root, name, files, mode="fetch", downloads=downloads, licence=licence)
+    folder = make_dataset(data_root, name, files, mode="fetch", downloads=downloads, licence=licence,
+                          fetch_by=fetch_by)
     for path in sorted((folder / "raw").rglob("*"), reverse=True):
         path.unlink() if path.is_file() else path.rmdir()
     return folder
@@ -416,3 +418,41 @@ def test_a_prepared_folder_already_over_the_limit_is_refused_without_rebuilding(
 
     with pytest.raises(datastore.PreparedTooLarge):
         datastore.resolve("toy", "store", tmp_path / "data", tmp_path / "data", prepare=prepare)
+
+
+def test_a_note_that_says_the_project_fetches_is_served_by_the_projects_own_fetch_function(tmp_path):
+    """The links go to the fetch function whole; nothing pairs them with file names on the way."""
+    folder = note_only_dataset(tmp_path / "data", files=(("one.txt", b"one"),),
+                               downloads=("https://drive.example.test/folders/abc",), fetch_by="project")
+    seen = {}
+
+    def fetch(raw, links):
+        seen["links"] = links
+        (raw / "one.txt").write_bytes(b"one")
+
+    found = datastore.resolve("toy", "fetch", tmp_path / "data", tmp_path / "data", fetch=fetch)
+    assert seen["links"] == ("https://drive.example.test/folders/abc",)
+    assert tree(found.raw) == {"one.txt": b"one"} and sourcenote.verify(folder) == []
+
+
+def test_a_note_that_says_the_project_fetches_stops_a_run_that_has_no_fetch_function(tmp_path):
+    """Without the function there is nothing to follow a folder link, so the run says so instead of downloading."""
+    note_only_dataset(tmp_path / "data", files=(("one.txt", b"one"),),
+                      downloads=("https://drive.example.test/folders/abc",), fetch_by="project")
+    with pytest.raises(datastore.NoteDisagreement, match="fetch function"):
+        datastore.resolve("toy", "fetch", tmp_path / "data", tmp_path / "data")
+    assert sourcenote.files_under(tmp_path / "data" / "toy" / "raw") == []
+
+
+def test_a_credential_bearing_link_is_never_handed_to_the_projects_own_fetch_function(tmp_path):
+    """The note is synced, so the secret must be taken out of it, not followed by whoever can follow it."""
+    note_only_dataset(tmp_path / "data", files=(("one.txt", b"one"),),
+                      downloads=("https://drive.example.test/folders/abc?token=deadbeef",), fetch_by="project")
+
+    def fetch(_raw, _links):
+        raise AssertionError("a link carrying a credential must not reach the project's fetch function")
+
+    with pytest.raises(datastore.NoteDisagreement, match="credential") as refused:
+        datastore.resolve("toy", "fetch", tmp_path / "data", tmp_path / "data", fetch=fetch)
+    assert "deadbeef" not in str(refused.value)
+    assert sourcenote.files_under(tmp_path / "data" / "toy" / "raw") == []

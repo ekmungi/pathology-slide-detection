@@ -20,7 +20,9 @@ published and what the note pins; prepared/ is rebuilt from raw/ and is never re
     - train.gz  sha256=<64 lowercase hex digits>  size=<bytes>
 
 A note with no mode line is a store note, so the notes written before the mode line existed stay valid, and so does
-a file line with no size. A file at or above LARGE_FILE_BYTES is checked by its recorded size each session and re-hashed
+a file line with no size. A fetch note adds `- fetch: project` when its source publishes no address per file, such
+as a public Drive folder read with gdown: the project's own fetch function is then handed the links and fills `raw/`
+itself, and nothing pairs a link with a file name. A note without that line means one link per file. A file at or above LARGE_FILE_BYTES is checked by its recorded size each session and re-hashed
 only when asked (`colabtool datacheck --full`), so a 120 GB set is not read through the Drive mount every session.
 
 Reads: a dataset folder's source.md and the files of its raw/.
@@ -40,6 +42,13 @@ RAW = "raw"                        # the subfolder the note records
 PREPARED = "prepared"              # the derived subfolder the note never records
 MODES = ("fetch", "store")         # who fills raw/: the code, or a person
 DEFAULT_MODE = "store"             # a note with no mode line is a store note
+# Who follows a fetch note's '- download:' links. The mode says who fills raw/, not how, and there are two hows: the
+# data store's own downloader, which needs one address per file so it knows what to save under which name, and the
+# project's own fetch function, which is given the links whole because the source is not a plain file link (a public
+# Drive folder read with gdown, a torchvision loader). Only the note can say which, so this line says it.
+FETCH_BY = ("links", "project")
+DEFAULT_FETCH_BY = "links"         # a note with no fetch line gives one link per file, as every note did before
+PROJECT_FETCH = "project"          # the project's own fetch function receives the links and fills raw/ itself
 LARGE_FILE_BYTES = 1 << 30         # a file this size or larger is checked by size unless a full check is asked for
 
 # The one format of a file line, and the only one. The dataset checker in the colab_tools package reads notes by
@@ -67,6 +76,11 @@ _NOT_HERE = ("File {name} is not yet on this machine (it reads as empty or the f
 _UNSAFE_NAME = ("The source note lists {name!r}, which is not a plain relative path inside raw/ (no absolute path, "
                 "drive letter or colon, backslash, '..' or empty part, or space at either end), so it was not read.")
 _RECORD_COMMAND = "colabtool datarecord --artifacts <dir> --dataset {name}"
+# One wording for a link that carries a credential, used wherever such a link is reported, so no caller can report
+# it differently or forget the advice. It names the part of the address at fault, never its value.
+_CREDENTIAL_PROBLEM = ("The link {link} carries a credential ({secret}), which a source note must never hold, "
+                       "because the note is synced. Use store mode instead: download the file yourself with the "
+                       "credential, put it in {raw}/, and record the dataset again.")
 
 
 class NoteMissing(RuntimeError):
@@ -75,10 +89,15 @@ class NoteMissing(RuntimeError):
 
 @dataclass(frozen=True)
 class Note:
-    """One dataset's source note, already parsed. `files` holds (path inside raw/, sha256, size or None)."""
+    """One dataset's source note, already parsed. `files` holds (path inside raw/, sha256, size or None).
+
+    `fetch_by` says who follows the links in fetch mode: "links" (the data store, one link per file) or "project"
+    (the project's own fetch function, which is handed them whole). It is "links" for a note with no fetch line.
+    """
     path: Path
     dataset: Path
     mode: str
+    fetch_by: str
     source: str | None
     licence: str | None
     acquired: str | None
@@ -163,14 +182,20 @@ def read_note(dataset):
     if mode not in MODES:
         problems.append(f"The source note gives mode {mode!r}. Use \"fetch\" (the code downloads the links the note "
                         f"lists) or \"store\" (a person puts the files in {RAW}/).")
-    return Note(path=path, dataset=dataset, mode=mode, source=keys.get("source"), licence=keys.get("licence"),
+    fetch_by = keys.get("fetch", DEFAULT_FETCH_BY)
+    if fetch_by not in FETCH_BY:
+        problems.append(f"The source note gives fetch {fetch_by!r}. Use \"links\" (the data store downloads one link "
+                        f"per file) or \"project\" (the project's own fetch function receives the links), or leave "
+                        f"the line out, which means \"links\".")
+    return Note(path=path, dataset=dataset, mode=mode, fetch_by=fetch_by,
+                source=keys.get("source"), licence=keys.get("licence"),
                 acquired=keys.get("acquired"), credentials_needed=keys.get("credentials needed", "no") != "no",
                 expected_size=keys.get("expected size"), downloads=tuple(downloads), files=tuple(files),
                 problems=tuple(problems))
 
 
-def write_note(dataset, source, licence, acquired_by, *, mode=DEFAULT_MODE, downloads=(), expected_size=None,
-               credentials_needed=False, today=None):
+def write_note(dataset, source, licence, acquired_by, *, mode=DEFAULT_MODE, fetch_by=DEFAULT_FETCH_BY, downloads=(),
+               expected_size=None, credentials_needed=False, today=None):
     """Writes a dataset folder's source note from what is in its raw/, and returns the note's path.
 
     It records the origin, mode, licence, date, who acquired it, the download links the code uses, and a SHA-256 and
@@ -179,14 +204,25 @@ def write_note(dataset, source, licence, acquired_by, *, mode=DEFAULT_MODE, down
 
     `licence` may be None when the terms are not known yet. The note then carries no licence line, which the dataset
     checker reports and a viewer export refuses, so the gap stays visible and nothing is shown to anyone by accident.
+
+    `fetch_by` is "project" for a source whose links only the project's own fetch function can follow. The line is
+    written only then: a note whose links are one per file is what every note has meant, so the common note is
+    exactly what this writer produced before the line existed.
     """
     dataset = Path(dataset)
     if mode not in MODES:
         raise ValueError(f"data mode {mode!r} must be one of {MODES}")
+    if fetch_by not in FETCH_BY:
+        raise ValueError(f"the fetch value {fetch_by!r} must be one of {FETCH_BY}")
+    if fetch_by != DEFAULT_FETCH_BY and mode != "fetch":
+        raise ValueError(f"a {mode!r}-mode note downloads nothing, so it cannot say that {fetch_by!r} follows its "
+                         f"links; record the dataset in fetch mode, or leave the fetch value out")
     raw = dataset / RAW
     day = today or datetime.date.today().isoformat()
     login = "yes (held by the person who downloaded it, never stored)" if credentials_needed else "no"
     lines = [f"# {dataset.name}", "", f"- source: {source}", f"- mode: {mode}"]
+    # Only the unusual arrangement is written, so a note whose links are one per file reads exactly as it always did
+    lines += [f"- fetch: {fetch_by}"] if fetch_by != DEFAULT_FETCH_BY else []
     # No licence line at all when the terms are not known yet, rather than a placeholder: an export that shows
     # pictures to a person refuses a dataset whose note gives no licence, and a placeholder would satisfy it.
     lines += [f"- licence: {licence}"] if licence else []
@@ -203,6 +239,22 @@ def write_note(dataset, source, licence, acquired_by, *, mode=DEFAULT_MODE, down
     return note
 
 
+def credential_problems(note):
+    """Returns a problem sentence for each of a note's links that carries a credential; an empty list for none.
+
+    A source note is synced, so a link holding a token, a signature or a password would keep a secret in the vault
+    for as long as the note lives. `colabtool datarecord` refuses such a link before it writes a note, so only a
+    hand edit can put one there; this is what finds it afterwards. It is its own function because every path that
+    follows a note's links has to run it, whoever follows them: the pairing below, the project's own fetch function,
+    and the dataset checker. Each sentence names the part of the address at fault, never its value.
+    """
+    problems = []
+    for url in note.downloads:
+        if secret := credential_in(url):
+            problems.append(_CREDENTIAL_PROBLEM.format(link=without_secrets(url), secret=secret, raw=RAW))
+    return problems
+
+
 def plan_downloads(note):
     """Pairs each of a fetch note's links with the file of raw/ it provides, as (plan, problems).
 
@@ -211,13 +263,27 @@ def plan_downloads(note):
     name, a link carrying a credential, and a listed file no link provides. The data store reads the plan before it
     opens a connection, and the dataset checker reports the same problems before a run is ever started, so the two
     never disagree.
+
+    This is the plan for the data store's own downloader, which is why a note saying `- fetch: project` yields no
+    plan and one problem: only the project's fetch function can follow such links, so a run that has none of its own
+    stops here instead of downloading nothing. The checker knows no project's Python, so it asks the note who
+    follows the links and leaves a project's alone; the missing link check comes first, because a fetch function
+    with no link to follow is a broken note whoever reads it.
     """
     if note.mode != "fetch":
         return [], []
     if not note.downloads:
+        add = ("Add the link its fetch function reads" if note.fetch_by == PROJECT_FETCH
+               else f"Add one link per file of {RAW}/")
         return [], [f"The source note is in fetch mode but lists no '- download: <url>' line, so nothing can be "
-                    f"downloaded. Add one link per file of {RAW}/, or put the files there and change the note to "
-                    f"store mode."]
+                    f"downloaded. {add}, or put the files there and change the note to store mode."]
+    if note.fetch_by == PROJECT_FETCH:
+        # A credential is still refused: who follows a link does not change what a synced note may hold, and the
+        # fetch function would be handed the secret. It comes first, so no later message names that link.
+        return [], credential_problems(note) + [
+            f"The source note's '- fetch: project' line says the project's own fetch function follows its links, so "
+            f"the data store cannot pair them with the files of {RAW}/ itself. Pass that function to "
+            f"datastore.resolve, or record the dataset again with one link per file."]
     by_name = {}
     for name, _digest, _size in note.files:
         by_name.setdefault(PurePosixPath(name).name, []).append(name)
@@ -227,9 +293,7 @@ def plan_downloads(note):
         # The credential is looked for first: a link refused for any other reason would otherwise be named in a
         # message, and the message would carry the secret into a report.
         if secret := credential_in(url):
-            problems.append(f"The link {safe} carries a credential ({secret}), which a source note must never hold, "
-                            f"because the note is synced. Use store mode instead: download the file yourself with "
-                            f"the credential, put it in {RAW}/, and record the dataset again.")
+            problems.append(_CREDENTIAL_PROBLEM.format(link=safe, secret=secret, raw=RAW))
             try:                             # the file it would provide is not also reported as unprovided: the
                 named = by_name.get(link_name(url), [])      # fault is the credential, and that is one problem
             except ValueError:

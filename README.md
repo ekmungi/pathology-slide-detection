@@ -107,8 +107,11 @@ python train.py --spec specs/exp-002_slim-kongnet.toml --exp exp-002 --run-id ru
 Everything that is not code lives in one artifacts folder outside the repository, which holds
 `data/`, `experiments/`, `exports/` and `scratch/`. Each dataset is a folder under `data/` with a
 `source.md` recording where it came from, its licence and a checksum for every file; a run checks
-every file against that note before it reads it, and the CoNIC release (CC BY-NC-SA 4.0) is held
-there rather than downloaded again each session. A run writes metrics, checkpoints, the best model
+every file against that note before it reads it. The CoNIC release (CC BY-NC-SA 4.0) is published as
+one public Google Drive folder rather than one address per file, so its note carries that folder's
+link and says that the project's own fetch function follows it: `conic.fetch_conic` refills the
+dataset with gdown on a machine whose copy is empty, and a machine that already has the files reads
+those instead of downloading them again. A run writes metrics, checkpoints, the best model
 and a `DONE` marker to `experiments/cells/exp-NNN/run-NNN`, and its packaged model to
 `exports/cells/models/cells-exp-NNN-run-NNN`. A run started again with the same run id resumes from
 its newest checkpoint.
