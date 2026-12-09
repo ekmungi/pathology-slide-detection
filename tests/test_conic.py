@@ -101,6 +101,55 @@ def test_dataset_yields_normalised_image_and_targets():
     again, _ = dataset[0]
     assert bool((x == again).all())  # the same (seed, epoch, position) gives the same augmentation
 
+
+def nucleus_patches():
+    """Returns (images, centres): patch 0 is pale with one dark nucleus centred on (6, 11), patch 1 is pale and empty.
+
+    The nucleus sits off the middle and off both diagonals, so every flip and turn moves it somewhere else.
+    """
+    images = np.full((2, 32, 32, 3), 220, dtype=np.uint8)
+    images[0, 5:8, 10:13] = (80, 40, 120)
+    return images, [np.array([[6.0, 11.0, 2.0]]), np.zeros((0, 3))]
+
+
+def dark_centre(image):
+    """Returns the mean (y, x) of the pixels of a normalised image tensor that are darker than the pale background."""
+    return np.argwhere(image.numpy().sum(axis=0) < 0).mean(axis=0)
+
+
+def test_a_patch_drawn_several_times_in_an_epoch_looks_different_each_time():
+    import sampler
+
+    images, centres = nucleus_patches()
+    dataset = conic.ConicPatches(images, centres, [0, 1], augment=True, seed=0)
+    order = sampler.epoch_order(dataset.draw_weights(), 40, seed=0, epoch=0)
+    drawn = [dataset[p] for p in order if p % len(dataset) == 0]
+    assert len(drawn) > 20  # the patch with a nucleus is drawn far more often than the empty one
+    assert len({image.numpy().tobytes() for image, _ in drawn}) > 0.8 * len(drawn)
+    for image, target in drawn:  # each picture keeps its own labels: the target disk sits on the moved nucleus
+        assert np.allclose(dark_centre(image), np.argwhere(target[2].numpy()).mean(axis=0))
+
+
+def test_the_draw_weights_keep_the_balance_of_the_patches_served():
+    import sampler
+
+    images, centres = nucleus_patches()
+    dataset = conic.ConicPatches(images, centres, [1, 0], augment=True)  # served in the other order than stored
+    weights = dataset.draw_weights()
+    assert len(weights) == conic.COPIES * len(dataset)
+    per_patch = weights.reshape(conic.COPIES, len(dataset)).sum(axis=0)
+    expected = sampler.patch_weights([centres[1], centres[0]])
+    assert np.allclose(per_patch / per_patch.sum(), expected / expected.sum())
+
+
+def test_without_augmentation_a_position_past_the_last_patch_serves_that_patch_unchanged():
+    images, centres = nucleus_patches()
+    dataset = conic.ConicPatches(images, centres, [0, 1], augment=False)
+    for position in (0, 1):
+        image, target = dataset[position + 3 * len(dataset)]
+        assert np.array_equal(image.numpy(), conic.to_tensor(images[position]).numpy())
+        assert np.array_equal(target.numpy(), conic.render_targets(centres[position], (32, 32)))
+
 # --- Refilling raw/ from the release's Drive folder ---
 
 

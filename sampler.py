@@ -10,7 +10,7 @@ without nuclei and learns not to mark it.
 
 Reads: the centres of each training patch (rows y, x, class) and the number of classes.
 Writes or returns: one sampling weight per patch, and the patch order of one epoch drawn from those weights.
-Used by: train.py and tests/test_sampler.py.
+Used by: conic.py (ConicPatches.draw_weights), trainer.py and tests/test_model_parts.py.
 """
 import numpy as np
 import torch

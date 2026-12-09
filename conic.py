@@ -46,6 +46,13 @@ SPLITS = ("train", "dev", "test")
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
+# How many positions each training patch has in the draws of an epoch. The balanced draws pick patches with
+# replacement, so a patch rich in rare classes comes up several times in one epoch (up to 7 to 10 times in the training
+# split); the flip, turn and stain of a draw depend on its position, so with one position per patch every repeat was
+# the same picture, about 43% of an epoch's 3,431 draws. With 256 positions about 10 draws per epoch (0.3%) still
+# repeat a picture, and each patch keeps its share of the draws.
+COPIES = 256
+
 
 def fetch_conic(raw, links):
     """Downloads the CoNIC release into `raw` with gdown, from the links the dataset's source note lists.
@@ -265,7 +272,9 @@ class ConicPatches:
     """A map-style dataset of CoNIC patches that yields (image tensor, target maps tensor).
 
     With augment=True each item is flipped and rotated at random and its stain is jittered; the random draws depend
-    only on (seed, epoch, index), so a resumed run sees the same augmented images. Set `epoch` before each epoch.
+    only on (seed, epoch, position), so a resumed run sees the same augmented images. Set `epoch` before each epoch.
+    Position p + len(self) is patch p with other draws, so a patch drawn several times in one epoch (see draw_weights)
+    looks different each time.
     """
 
     def __init__(self, images, centres, indices, augment=False, seed=0, diameter=5):
@@ -283,13 +292,14 @@ class ConicPatches:
         return len(self.indices)
 
     def __getitem__(self, position):
-        """Returns (image tensor (3, 256, 256), target tensor (6, 256, 256)) for the patch at `position`."""
+        """Returns (image tensor (3, 256, 256), target tensor (6, 256, 256)) for the patch at `position`, counted on
+        past the last patch: position p + len(self) is patch p again."""
         import torch
 
         import augment
 
         # 1. Read the patch and its centres
-        index = self.indices[position]
+        index = self.indices[position % len(self)]
         image = np.array(self.images[index])
         centres = self.centres[index]
         # 2. Augment with draws fixed by (seed, epoch, position)
@@ -300,3 +310,13 @@ class ConicPatches:
         # 3. Turn the centres into disk targets and the image into a normalised tensor
         target = render_targets(centres, image.shape[:2], diameter=self.diameter)
         return to_tensor(image), torch.from_numpy(target)
+
+    def draw_weights(self):
+        """Returns the class-balanced drawing weights of the patches served, COPIES times over.
+
+        Drawing a position from these weights gives patch p with the same chance as before, and the copy it falls on
+        gives that draw its own flip, turn and stain.
+        """
+        import sampler
+
+        return np.tile(sampler.patch_weights([self.centres[i] for i in self.indices]), COPIES)

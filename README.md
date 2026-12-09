@@ -79,8 +79,10 @@ run uses the same one. All tuning uses the development split. The test split is 
 
 **Model.** A U-Net with an ImageNet ResNet-34 encoder predicts one centre map per class. Training
 targets are small disks at each labelled centre; the loss is Dice plus focal loss; patches are drawn
-with class-balanced sampling; augmentation is flips, quarter turns and stain jitter. Detections are
-the peaks of each map above 0.5.
+with class-balanced sampling, with replacement; augmentation is flips, quarter turns and stain
+jitter, drawn afresh for each draw, so a patch drawn twice in one epoch almost always looks
+different (about 10 of an epoch's 3,431 draws still repeat a picture exactly).
+Detections are the peaks of each map above 0.5.
 
 ### Files
 
@@ -176,6 +178,10 @@ eosinophils. KongNet reports 0.601 on CoNIC's private test set, so the compariso
 the best epoch was chosen on the development split, and the held-out test split has not been read.
 Plasma cells hold almost the whole gap to KongNet, whose plasma F1 is 0.596, so they are the next
 thing to improve.
+
+Those three runs gave a patch drawn several times in one epoch the same flip, turn and stain each
+time, so about 43% of each epoch's draws were exact repeats. That share is now about 0.3%; the
+detector has not been trained again since, so the scores above are from the old draws.
 
 The plaque detector has been trained once (seed 0, 60 epochs, 52 minutes on one Colab T4). Its
 held-out test photos, the paper's 21, were read once, at full resolution:

@@ -60,7 +60,9 @@ def fit(model, optimizer, train_set, loss_fn, epochs, batch_size, device, seed=0
 
     Args:
         loss_fn: maps (logits, targets) to a scalar loss.
-        weights: one sampling weight per training item (class-balanced sampling), or None for a plain shuffle.
+        weights: one sampling weight per draw position (class-balanced sampling), or None for a plain shuffle. A
+            dataset that serves position p + len(train_set) as item p with other augmentation may give several
+            positions per item (conic.ConicPatches.draw_weights); otherwise give one weight per item.
         score_fn: maps the model to a dict of development scores; called every `score_every` epochs and at the end.
         max_steps: stop after this global step (0 = no limit); used by smoke tests.
         amp: use mixed precision on a CUDA device, which roughly doubles the speed on a T4.

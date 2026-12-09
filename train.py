@@ -31,7 +31,6 @@ import losses
 import models
 import paths
 import runlib
-import sampler
 import trainer
 
 # The detection task this entry point trains; it is the folder level inside experiments/, exports/ and scratch/.
@@ -182,7 +181,7 @@ def run(args, images, centres, names, train_pos, dev_pos, say=print):
                                                      "step": state.step, "device": str(device)})
     # 4. Train with the shared loop, scoring the development split every few epochs
     train_set = conic.ConicPatches(images, centres, train_pos, augment=args.augment, seed=args.seed)
-    weights = sampler.patch_weights([centres[i] for i in train_pos]) if args.balanced else None
+    weights = train_set.draw_weights() if args.balanced else None
     score = lambda m: evaluation.score_model(m, images, centres, names, dev_pos, device)  # noqa: E731
     started = time.time()
     history, state, stopped_early = trainer.fit(
