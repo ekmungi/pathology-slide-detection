@@ -170,18 +170,28 @@ The model folder declares `"task": "viral-plaques"`, `"units": "pixels"` and `"c
 The scoring pipeline and the baseline run on the development split. The baseline's four-class
 mean F1 is 0.078 (lymphocyte F1 0.31); it is the floor the trained detector must clear.
 
-The detector has been trained three times, with seeds 0, 1 and 2 (100 epochs each, about 70
-minutes on one Colab T4). On the development split its four-class mean F1 at the best epoch is
-0.593, with a standard deviation of 0.004 across the seeds (0.584 at the last epoch). Per class it
-scores 0.725 for lymphocytes, 0.546 for plasma cells, 0.501 for neutrophils and 0.600 for
-eosinophils. KongNet reports 0.601 on CoNIC's private test set, so the comparison is approximate:
-the best epoch was chosen on the development split, and the held-out test split has not been read.
-Plasma cells hold almost the whole gap to KongNet, whose plasma F1 is 0.596, so they are the next
-thing to improve.
+The detector was first trained three times, with seeds 0, 1 and 2 (100 epochs each, about 70
+minutes on one Colab T4). Those runs gave a patch drawn several times in one epoch the same flip,
+turn and stain each time, so about 43% of each epoch's draws were exact repeats. That share is now
+about 0.3%, and the detector has been trained again with the same three seeds. On the development
+split (mean ± standard deviation across the seeds):
 
-Those three runs gave a patch drawn several times in one epoch the same flip, turn and stain each
-time, so about 43% of each epoch's draws were exact repeats. That share is now about 0.3%; the
-detector has not been trained again since, so the scores above are from the old draws.
+| Four-class mean F1 | Before the fix | After the fix |
+|---|---|---|
+| Best epoch | 0.593 ± 0.004 | 0.604 ± 0.002 |
+| Mean of epochs 50 to 100 | 0.582 ± 0.005 | 0.588 ± 0.006 |
+| Last epoch | 0.584 ± 0.002 | 0.582 ± 0.007 |
+
+Every run after the fix peaks above every run before it, but the late average rises by about one
+seed spread and the last epoch not at all. The fix therefore stays, as correct behaviour, with no
+claim that it raises the score: it makes the detector reach its level sooner, and with a constant
+learning rate every run drifts back to about 0.58 by epoch 100. At the best epoch the fixed runs
+score 0.729 for lymphocytes, 0.559 for plasma cells, 0.508 for neutrophils and 0.621 for
+eosinophils. KongNet reports 0.601 on CoNIC's private test set, so the comparison is approximate:
+the best epoch was chosen on the development split, and the held-out test split has not been
+scored. Plasma cells hold almost the whole gap to KongNet, whose plasma F1 is 0.596, so they are
+the next thing to improve, after a learning rate that falls over training is tried as a way to
+hold the peak.
 
 The plaque detector has been trained once (seed 0, 60 epochs, 52 minutes on one Colab T4). Its
 held-out test photos, the paper's 21, were read once, at full resolution:
