@@ -29,3 +29,16 @@ def test_code_version_prefers_the_marker_file_then_git_then_unknown(tmp_path):
 def test_environment_info_has_python_and_platform_and_the_extra_entries():
     info = runlib.environment_info({"device": "cpu"})
     assert set(info) == {"python", "platform", "device"} and info["device"] == "cpu"
+
+
+def test_append_jsonl_starts_a_new_line_after_a_line_that_was_cut_off(tmp_path):
+    path = tmp_path / "attempts.jsonl"
+    path.write_text('{"event": "start"}\n{"time": 1, "event": "fai', encoding="utf-8")   # a machine lost mid-write
+    runlib.append_jsonl(path, {"event": "resume"})
+    assert path.read_text(encoding="utf-8").splitlines()[-1] == '{"event": "resume"}'
+
+
+def test_attempt_number_skips_a_line_that_is_not_json_and_counts_the_starts_around_it(tmp_path):
+    path = tmp_path / "attempts.jsonl"
+    path.write_text('{"event": "start"}\n{"time": 1, "event": "fai\n{"event": "resume"}\n', encoding="utf-8")
+    assert runlib.attempt_number(path) == 2

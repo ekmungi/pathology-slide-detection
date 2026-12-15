@@ -231,3 +231,14 @@ def test_the_template_no_longer_names_the_old_cache_folder():
             offenders.append(path.relative_to(template).as_posix())
     assert checked > 10, "the scan found almost no template files, so it would pass for the wrong reason"
     assert offenders == []
+
+
+def test_only_a_folder_that_drive_syncs_counts_as_synced(tmp_path, monkeypatch):
+    # The two folders artifact_root falls back to are not synced: the Colab machine's own disk, and the git-ignored
+    # folder inside the code folder. A test run refuses them, so its reading cannot be lost.
+    monkeypatch.setattr(paths, "project_root", lambda: tmp_path / "proj")
+    assert paths.is_synced(Path("/content/artifacts")) is False
+    assert paths.is_synced("/content/artifacts/") is False
+    assert paths.is_synced(tmp_path / "proj" / "artifacts") is False
+    assert paths.is_synced(tmp_path / "home" / paths.ARTIFACTS_PARENT / paths.PROJECT) is True
+    assert paths.is_synced(Path("/content/drive/MyDrive") / paths.ARTIFACTS_PARENT / paths.PROJECT) is True

@@ -5,9 +5,12 @@ Everything it writes goes to <artifact-root>/<exp>/<run-id>/: config.json, env.j
 attempts.jsonl and metrics_history.jsonl (only appended to), heartbeat.json (overwritten), train.log, checkpoints/,
 best.pt and best.json (the checkpoint with the best four-class development F1), metrics.json, model/ (weights.pt and
 model.json for the application) and a DONE marker. Running it again with the same run id resumes from the newest
-checkpoint. It never reads the held-out test split.
+checkpoint. It never reads the held-out test split. A run in an experiment folder starts only when the experiment's
+card.json allows it and the code's measures.toml holds the measures it names (rungate.py); a smoke run in scratch/
+needs no card.
 
-Reads: the command line, the specification named by --spec (its [train] values become the defaults), the CoNIC
+Reads: the experiment's card.json and measures.toml, the command line, the specification named by --spec (its [train]
+values become the defaults), the CoNIC
 release and its split through conic.py, and the newest checkpoint of the run when one exists.
 Writes or returns: the run folder's files listed above; exit code 0 when the run finished.
 Used by: a Colab machine for every full run and smoke test (`python train.py --spec specs/exp-002_slim-kongnet.toml
@@ -30,11 +33,14 @@ import evaluation
 import losses
 import models
 import paths
+import rungate
 import runlib
 import trainer
 
 # The detection task this entry point trains; it is the folder level inside experiments/, exports/ and scratch/.
 TARGET = "cells"
+# The name of this task in measures.toml and on an experiment's card.
+TASK = "inflammatory-cell detection"
 # Built-in defaults; a specification's [train] table overrides them and the command line overrides both.
 DEFAULTS = dict(model="unet_resnet34", epochs=100, batch_size=16, lr=1e-3, weight_decay=1e-4, seed=0,
                 checkpoint_every=500, heartbeat_every_s=5.0, score_every=5, bootstrap=1000, num_workers=2,
@@ -227,6 +233,8 @@ def main(argv=None):
     args = parse_args(argv)
     root = Path(args.artifact_root) if args.artifact_root else paths.artifact_root()
     run_dir = paths.run_dir(args.exp, args.run_id, root, target=TARGET)
+    # The experiment's card must allow the run, before its folder exists; a smoke run in scratch/ needs no card
+    notes = rungate.check(run_dir, task=TASK, kind="training")
     run_dir.mkdir(parents=True, exist_ok=True)
     log = open(run_dir / "train.log", "a", buffering=1)  # line-buffered, so each line reaches the file at once
 
@@ -236,6 +244,8 @@ def main(argv=None):
         print(line, flush=True)
         log.write(line + "\n")
 
+    for note in notes:
+        say(note)
     run(args, *load_data(args, say), say=say)
     return 0
 

@@ -59,6 +59,24 @@ or images. Each dataset's licence is recorded before the dataset is used.
 Trained model weights are kept in the artifacts folder, outside this repository, and fall under
 the data's CC BY-NC-SA 4.0 terms.
 
+## How results are judged, and the card of an experiment
+
+`measures.toml` lists how a result is judged for three of the tasks: inflammatory cells, viral plaques and virus
+particles. It is a draft that the owner has not confirmed yet, and it says so. The bacterial colonies are left out,
+because their acceptance numbers are not decided.
+
+Each experiment folder in the artifacts folder holds a `card.json` that says which question the experiment answers and
+whether it is still open. `train.py` and `plaques/train.py` read the card before they load any data and refuse a run
+whose experiment has no open card. A smoke run in `scratch/` needs none. A Colab machine without the mounted Drive has
+no card either, so copy the experiment's `card.json` into its folder there before the run starts.
+
+| File | What it does |
+|---|---|
+| `rungate.py`, `expcard.py`, `afterwards.py`, `measures.py` | The check before a run, and the rules of the card and of the measures file |
+| `runformat.py`, `rundata.py`, `runstart.py`, `runanswers.py`, `runmaps.py`, `runtruths.py` | The template's format for a run folder. The two trainings here still write their older format |
+| `splitting.py`, `splitfolder.py`, `splitreport.py`, `checks.py` | The template's data split, for the next dataset. The splits of the trained models stay as they are |
+| `run_eval.py`, `evalrun.py`, `intervals.py`, `stopping.py` | The template's test script, its intervals and its rule for ending a training. `run_eval.py` needs functions that this project's `evaluation.py` does not have yet |
+
 ## The first detector: inflammatory cells in CoNIC
 
 The first model finds and classifies nuclei in the CoNIC 2022 patches (4,981 patches of 256 x 256

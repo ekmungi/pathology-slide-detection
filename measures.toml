@@ -1,0 +1,212 @@
+# How a result of this project is judged, for three of its detection tasks, in two layers: technology measures, which are
+# compared with published results, and use measures, which say how good the count is for the person who reads it.
+#
+# DRAFT, NOT YET CONFIRMED BY THE OWNER. The file was written on 15 December 2026, when the project moved onto the
+# template's way of describing experiments, after the first models had been trained. The date under `agreed` is the day
+# of this draft, because the format needs a date; it is not the day anybody agreed the measures. The targets come from
+# the project's own decisions of 3 and 7 December 2026. Which single measure decides for each task was chosen for this
+# draft.
+#
+# The fourth task, counting bacterial colonies, is missing on purpose. Its acceptance numbers have not been decided, and
+# this format needs a target for every task.
+#
+# When the owner has confirmed or changed the measures, rewrite this head and the first words of each link, and copy the
+# file for the viewers with `colabtool measures <repository> --artifacts <artifacts folder>`.
+
+format = 1
+agreed = "2026-12-15"
+
+[[task]]
+name = "inflammatory-cell detection"
+target = "cells"
+kind = "detection"
+gate = { measure = "mean f1", group = "four inflammatory classes" }
+link = "Draft, not yet confirmed by the owner. A cell that is missed or given the wrong class makes the count of its class wrong, so the F1 per class and the match of the counts belong together."
+
+[[task.measure]]
+name = "mean f1"
+group = "four inflammatory classes"
+layer = "technology"
+better = "higher"
+target = 0.571
+compared_with = "0.601, KongNet on CoNIC's private test set (arXiv:2510.23559v2, Table 3)"
+meaning = "The mean F1 of lymphocytes, plasma cells, neutrophils and eosinophils; a detection counts when it lies within 6 pixels of a labelled cell of its class. The target is 0.03 below the published score."
+
+[[task.measure]]
+name = "mean f1"
+group = "all six classes"
+layer = "technology"
+better = "higher"
+compared_with = "0.653, KongNet on CoNIC's private test set (arXiv:2510.23559v2, Table 3)"
+meaning = "The same score over all six labelled classes."
+
+[[task.measure]]
+name = "f1"
+group = "lymphocyte"
+layer = "technology"
+better = "higher"
+compared_with = "0.707, KongNet on CoNIC's private test set (arXiv:2510.23559v2, Table 3)"
+meaning = "The F1 of one class, lymphocyte, under the same rule."
+
+[[task.measure]]
+name = "f1"
+group = "plasma cell"
+layer = "technology"
+better = "higher"
+compared_with = "0.596, KongNet on CoNIC's private test set (arXiv:2510.23559v2, Table 3)"
+meaning = "The F1 of one class, plasma cell, under the same rule."
+
+[[task.measure]]
+name = "f1"
+group = "neutrophil"
+layer = "technology"
+better = "higher"
+compared_with = "0.510, KongNet on CoNIC's private test set (arXiv:2510.23559v2, Table 3)"
+meaning = "The F1 of one class, neutrophil, under the same rule."
+
+[[task.measure]]
+name = "f1"
+group = "eosinophil"
+layer = "technology"
+better = "higher"
+compared_with = "0.591, KongNet on CoNIC's private test set (arXiv:2510.23559v2, Table 3)"
+meaning = "The F1 of one class, eosinophil, under the same rule."
+
+[[task.measure]]
+name = "count r2"
+group = "lymphocyte"
+layer = "use"
+better = "higher"
+meaning = "How closely the number of cells found in each picture follows the labelled number, for the class lymphocyte; 1 is a perfect match."
+
+[[task.measure]]
+name = "count r2"
+group = "plasma cell"
+layer = "use"
+better = "higher"
+meaning = "How closely the number of cells found in each picture follows the labelled number, for the class plasma cell; 1 is a perfect match."
+
+[[task.measure]]
+name = "count r2"
+group = "neutrophil"
+layer = "use"
+better = "higher"
+meaning = "How closely the number of cells found in each picture follows the labelled number, for the class neutrophil; 1 is a perfect match."
+
+[[task.measure]]
+name = "count r2"
+group = "eosinophil"
+layer = "use"
+better = "higher"
+meaning = "How closely the number of cells found in each picture follows the labelled number, for the class eosinophil; 1 is a perfect match."
+
+[[task]]
+name = "viral-plaque counting"
+target = "plaques"
+kind = "detection"
+gate = { measure = "ap@0.5", group = "per photo" }
+link = "Draft, not yet confirmed by the owner. A plaque that is missed or merged with its neighbour lowers the count of its well, and the count gives the amount of virus."
+
+[[task.measure]]
+name = "ap@0.5"
+group = "per photo"
+layer = "technology"
+better = "higher"
+target = 0.538
+compared_with = "0.538, StarDist on the paper's 21 test photos (De et al., Scientific Data 2025)"
+meaning = "The share of plaques and marks that pair up when their outlines overlap by at least half, averaged over photos."
+
+[[task.measure]]
+name = "ap@0.1"
+group = "per photo"
+layer = "technology"
+better = "higher"
+target = 0.73
+compared_with = "0.730, StarDist on the paper's 21 test photos (De et al., Scientific Data 2025)"
+meaning = "The same score when a small overlap is enough."
+
+[[task.measure]]
+name = "centre f1"
+group = "within 10 photo pixels"
+layer = "technology"
+better = "higher"
+compared_with = "0.564, a preprint that is not peer reviewed and uses its own matching and split (doi 10.64898/2026.09.04.749375)"
+meaning = "The F1 of plaque centres found within 10 photo pixels."
+
+[[task.measure]]
+name = "count error"
+group = "per well"
+layer = "use"
+better = "lower"
+meaning = "The mean difference between the counted and the true number of plaques in a well, without its sign."
+
+[[task]]
+name = "virus-particle detection"
+target = "viruses"
+kind = "detection"
+gate = { measure = "map50", group = "rotavirus" }
+link = "Draft, not yet confirmed by the owner. A particle that is missed or marked twice changes the count of its micrograph. Rotavirus decides because it is the virus the demonstration shows."
+
+[[task.measure]]
+name = "map50"
+group = "adenovirus"
+layer = "technology"
+better = "higher"
+target = 80.25
+compared_with = "80.25, the supervised detector of Kniesel et al. on their published test crops (arXiv:2508.00563, Tables 1 and 6)"
+meaning = "The average precision for adenovirus when a box must overlap a labelled box by at least half, in percent."
+
+[[task.measure]]
+name = "map50"
+group = "norovirus"
+layer = "technology"
+better = "higher"
+target = 89.43
+compared_with = "89.43, the supervised detector of Kniesel et al. on their published test crops (arXiv:2508.00563, Tables 1 and 6)"
+meaning = "The average precision for norovirus when a box must overlap a labelled box by at least half, in percent."
+
+[[task.measure]]
+name = "map50"
+group = "papillomavirus"
+layer = "technology"
+better = "higher"
+target = 91.74
+compared_with = "91.74, the supervised detector of Kniesel et al. on their published test crops (arXiv:2508.00563, Tables 1 and 6)"
+meaning = "The average precision for papillomavirus when a box must overlap a labelled box by at least half, in percent."
+
+[[task.measure]]
+name = "map50"
+group = "rotavirus"
+layer = "technology"
+better = "higher"
+target = 89.51
+compared_with = "89.51, the supervised detector of Kniesel et al. on their published test crops (arXiv:2508.00563, Tables 1 and 6)"
+meaning = "The average precision for rotavirus when a box must overlap a labelled box by at least half, in percent."
+
+[[task.measure]]
+name = "count error"
+group = "adenovirus"
+layer = "use"
+better = "lower"
+meaning = "The mean difference between the counted and the true number of adenovirus particles in a micrograph, without its sign."
+
+[[task.measure]]
+name = "count error"
+group = "norovirus"
+layer = "use"
+better = "lower"
+meaning = "The mean difference between the counted and the true number of norovirus particles in a micrograph, without its sign."
+
+[[task.measure]]
+name = "count error"
+group = "papillomavirus"
+layer = "use"
+better = "lower"
+meaning = "The mean difference between the counted and the true number of papillomavirus particles in a micrograph, without its sign."
+
+[[task.measure]]
+name = "count error"
+group = "rotavirus"
+layer = "use"
+better = "lower"
+meaning = "The mean difference between the counted and the true number of rotavirus particles in a micrograph, without its sign."

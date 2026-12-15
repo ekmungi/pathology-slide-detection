@@ -1,0 +1,301 @@
+{
+  "format": 1,
+  "status": "finished",
+  "reason": "maximum epochs",
+  "ended": "2026-01-01T10:00:00+00:00",
+  "seconds": 1.0,
+  "steps": 12,
+  "epochs_completed": 6,
+  "model": {
+    "file": "best.pt",
+    "sha256": "15bb867013ab92d1ee23d5cedc8140dc6d05b6cf8dd103be7f464096ba016859",
+    "epoch": 2
+  },
+  "results": [
+    {
+      "name": "accuracy",
+      "value": 0.0,
+      "role": "validation",
+      "group": "all",
+      "model": "model",
+      "better": "higher",
+      "interval": {
+        "low": 0.0,
+        "high": 0.0,
+        "level": 0.95,
+        "method": "resampling items",
+        "counted": "images, units unknown",
+        "number": 2
+      },
+      "lowest": null,
+      "highest": null,
+      "items": 2,
+      "units": null,
+      "library": "scikit-learn",
+      "library_version": "1.0.0"
+    },
+    {
+      "name": "macro_f1",
+      "value": 0.0,
+      "role": "validation",
+      "group": "all",
+      "model": "model",
+      "better": "higher",
+      "interval": {
+        "low": 0.0,
+        "high": 0.0,
+        "level": 0.95,
+        "method": "resampling items",
+        "counted": "images, units unknown",
+        "number": 2
+      },
+      "lowest": null,
+      "highest": null,
+      "items": 2,
+      "units": null,
+      "library": "scikit-learn",
+      "library_version": "1.0.0"
+    },
+    {
+      "name": "recall",
+      "value": 0.0,
+      "role": "validation",
+      "group": "1",
+      "model": "model",
+      "better": "higher",
+      "interval": {
+        "low": null,
+        "high": null,
+        "level": 0.95,
+        "method": "resampling items",
+        "counted": "images, units unknown",
+        "number": 1
+      },
+      "lowest": null,
+      "highest": null,
+      "items": 1,
+      "units": null,
+      "library": "scikit-learn",
+      "library_version": "1.0.0"
+    },
+    {
+      "name": "recall",
+      "value": 0.0,
+      "role": "validation",
+      "group": "4",
+      "model": "model",
+      "better": "higher",
+      "interval": {
+        "low": null,
+        "high": null,
+        "level": 0.95,
+        "method": "resampling items",
+        "counted": "images, units unknown",
+        "number": 1
+      },
+      "lowest": null,
+      "highest": null,
+      "items": 1,
+      "units": null,
+      "library": "scikit-learn",
+      "library_version": "1.0.0"
+    },
+    {
+      "name": "accuracy",
+      "value": 1.0,
+      "role": "training",
+      "group": "all",
+      "model": "model",
+      "better": "higher",
+      "interval": {
+        "low": 1.0,
+        "high": 1.0,
+        "level": 0.95,
+        "method": "resampling items",
+        "counted": "images, units unknown",
+        "number": 4
+      },
+      "lowest": null,
+      "highest": null,
+      "items": 4,
+      "units": null,
+      "library": "scikit-learn",
+      "library_version": "1.0.0"
+    },
+    {
+      "name": "macro_f1",
+      "value": 1.0,
+      "role": "training",
+      "group": "all",
+      "model": "model",
+      "better": "higher",
+      "interval": {
+        "low": 1.0,
+        "high": 1.0,
+        "level": 0.95,
+        "method": "resampling items",
+        "counted": "images, units unknown",
+        "number": 4
+      },
+      "lowest": null,
+      "highest": null,
+      "items": 4,
+      "units": null,
+      "library": "scikit-learn",
+      "library_version": "1.0.0"
+    },
+    {
+      "name": "recall",
+      "value": 1.0,
+      "role": "training",
+      "group": "0",
+      "model": "model",
+      "better": "higher",
+      "interval": {
+        "low": null,
+        "high": null,
+        "level": 0.95,
+        "method": "resampling items",
+        "counted": "images, units unknown",
+        "number": 1
+      },
+      "lowest": null,
+      "highest": null,
+      "items": 1,
+      "units": null,
+      "library": "scikit-learn",
+      "library_version": "1.0.0"
+    },
+    {
+      "name": "recall",
+      "value": 1.0,
+      "role": "training",
+      "group": "2",
+      "model": "model",
+      "better": "higher",
+      "interval": {
+        "low": null,
+        "high": null,
+        "level": 0.95,
+        "method": "resampling items",
+        "counted": "images, units unknown",
+        "number": 1
+      },
+      "lowest": null,
+      "highest": null,
+      "items": 1,
+      "units": null,
+      "library": "scikit-learn",
+      "library_version": "1.0.0"
+    },
+    {
+      "name": "recall",
+      "value": 1.0,
+      "role": "training",
+      "group": "3",
+      "model": "model",
+      "better": "higher",
+      "interval": {
+        "low": null,
+        "high": null,
+        "level": 0.95,
+        "method": "resampling items",
+        "counted": "images, units unknown",
+        "number": 1
+      },
+      "lowest": null,
+      "highest": null,
+      "items": 1,
+      "units": null,
+      "library": "scikit-learn",
+      "library_version": "1.0.0"
+    },
+    {
+      "name": "recall",
+      "value": 1.0,
+      "role": "training",
+      "group": "5",
+      "model": "model",
+      "better": "higher",
+      "interval": {
+        "low": null,
+        "high": null,
+        "level": 0.95,
+        "method": "resampling items",
+        "counted": "images, units unknown",
+        "number": 1
+      },
+      "lowest": null,
+      "highest": null,
+      "items": 1,
+      "units": null,
+      "library": "scikit-learn",
+      "library_version": "1.0.0"
+    }
+  ],
+  "confusion": [
+    {
+      "role": "validation",
+      "model": "model",
+      "labels": [
+        "1",
+        "3",
+        "4"
+      ],
+      "counts": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ]
+      ]
+    },
+    {
+      "role": "training",
+      "model": "model",
+      "labels": [
+        "0",
+        "2",
+        "3",
+        "5"
+      ],
+      "counts": [
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ]
+    }
+  ],
+  "verdicts": []
+}

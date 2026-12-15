@@ -74,9 +74,18 @@ def write_once(path, content):
 
 
 def append_jsonl(path, payload):
-    """Appends payload as one JSON line to path, creating the file when needed; history files only ever grow."""
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(payload, default=str) + "\n")
+    """Appends payload as one JSON line to path, creating the file when needed; history files only ever grow.
+
+    A last line without its line end, left by a machine lost while writing it, stays on its own line, so it never
+    swallows the new one.
+    """
+    with open(path, "a+b") as handle:   # append mode writes at the end whatever position the read below leaves
+        size = handle.seek(0, os.SEEK_END)
+        cut_off = False
+        if size:
+            handle.seek(size - 1)
+            cut_off = handle.read(1) != b"\n"
+        handle.write((("\n" if cut_off else "") + json.dumps(payload, default=str) + "\n").encode("utf-8"))
 
 
 def read_jsonl(path):
@@ -169,20 +178,57 @@ def latest_checkpoint(run_dir):
     return found[-1][1] if found else None
 
 
-def prune_checkpoints(run_dir, keep):
-    """Deletes all but the newest `keep` checkpoints and returns the removed paths.
+def prune_checkpoints(run_dir, keep, protect=frozenset()):
+    """Deletes all but the newest `keep` checkpoints and the protected ones, and returns the removed paths.
 
     Args:
         run_dir: folder holding the checkpoints.
         keep: how many of the newest checkpoints to keep; must be at least 1.
+        protect: file names that are kept whatever their age, such as the checkpoint of the best epoch.
     """
     if keep < 1:
         raise ValueError("keep must be at least 1")
     found = list_checkpoints(run_dir)
-    removed = [path for _, path in found[:-keep]]
+    removed = [path for _, path in found[:-keep] if path.name not in protect]
     for path in removed:
         path.unlink()
     return removed
+
+
+def attempt_number(attempts_path):
+    """Returns how often the run was started, counting its "start" and "resume" lines in attempts.jsonl; 0 before the first start.
+
+    A line that is not JSON, such as one cut off when a machine was lost, is skipped, so it can never stop a resume.
+    """
+    try:
+        lines = Path(attempts_path).read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return 0
+    count = 0
+    for line in lines:
+        try:
+            event = json.loads(line).get("event") if line.strip() else None
+        except (json.JSONDecodeError, AttributeError):   # a cut-off line, or a value that is not an object
+            continue
+        count += event in ("start", "resume")
+    return count
+
+
+def write_epoch_file(run_dir, epoch, attempt, payload):
+    """Writes one epoch's numbers to epochs/epoch-NNNN.attempt-NN.json, only if that file does not exist; returns True when written.
+
+    Drive delivers a file that keeps changing only after the run ends, and a file that is written once within seconds. These files
+    are therefore what another computer can watch while the run continues.
+
+    Args:
+        run_dir: the run folder.
+        epoch: the number of the finished epoch, as in metrics_history.jsonl.
+        attempt: which start of the run this is (see attempt_number), so a resumed run that repeats an epoch writes a new file.
+        payload: the epoch's numbers, the same object as its line in metrics_history.jsonl.
+    """
+    folder = Path(run_dir) / "epochs"
+    folder.mkdir(parents=True, exist_ok=True)
+    return write_once(folder / f"epoch-{epoch:04d}.attempt-{attempt:02d}.json", payload)
 
 
 def load_spec(path):

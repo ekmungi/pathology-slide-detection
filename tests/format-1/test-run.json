@@ -1,0 +1,83 @@
+{
+  "format": 1,
+  "project": "example-project",
+  "task": "digit recognition",
+  "experiment": "exp-002",
+  "run": "run-001",
+  "kind": "test",
+  "started": "2026-01-02T10:00:00+00:00",
+  "uncommitted_changes": null,
+  "models": [
+    {
+      "name": "model",
+      "architecture": "mlp",
+      "run": "exp-001/run-001",
+      "source": null,
+      "file": "best.pt",
+      "sha256": "15bb867013ab92d1ee23d5cedc8140dc6d05b6cf8dd103be7f464096ba016859"
+    }
+  ],
+  "data": {
+    "training": [],
+    "validation": [],
+    "test": [
+      {
+        "dataset": "MNIST",
+        "part": "test",
+        "version": "5a7286e245b36007dba6c436c5b942175e0f9c2aceb1126f2d7889ce37b118f7",
+        "fingerprint": "6fadf88ee52e591fe5a9f0e68478730d92919be815452b05c8e6df7418f85ec8",
+        "items": 4,
+        "unit_kind": "cannot be identified",
+        "units": null,
+        "reading": 2,
+        "earlier_readings": [
+          {
+            "run": null,
+            "date": "2025-12-15",
+            "recorded_in": "notes of a first trial, December 2025"
+          }
+        ]
+      }
+    ]
+  },
+  "overlap": [
+    {
+      "model": "model",
+      "role": "training",
+      "items": 0,
+      "units": null
+    },
+    {
+      "model": "model",
+      "role": "validation",
+      "items": 0,
+      "units": null
+    }
+  ],
+  "headline": {
+    "name": "accuracy",
+    "role": "test",
+    "group": "all"
+  },
+  "confidence_limit": 0.01,
+  "groups": [
+    "3"
+  ],
+  "targets": [
+    {
+      "name": "accuracy",
+      "group": "all",
+      "value": 0.5,
+      "better": "higher",
+      "decides": true
+    }
+  ],
+  "cutoffs": [
+    {
+      "model": "model",
+      "group": "all",
+      "value": 0.5
+    }
+  ],
+  "epoch_measures": []
+}

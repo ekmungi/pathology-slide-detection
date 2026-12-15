@@ -9,7 +9,10 @@ Everything goes to <artifact-root>/plaques/<exp>/<run-id>/: config.json, env.jso
 metrics_history.jsonl, heartbeat.json, train.log, checkpoints/, best.pt, best.json, metrics.json, model/ and DONE.
 The root train.py hands over any run whose --exp starts with "plaques/", because the Colab launcher always starts it.
 
-Reads: the command line, the specification named by --spec (its [train] values are the defaults), the VACVPlaque
+A run in an experiment folder starts only when the experiment's card.json allows it (rungate.py).
+
+Reads: the experiment's card.json, the command line, the specification named by --spec (its [train] values are the
+defaults), the VACVPlaque
 photos through plaques/vacv.py and the committed split through plaques/splits.py.
 Writes or returns: the run folder's files listed above; exit code 0 when the run finished.
 Used by: train.py (python train.py --exp plaques/exp-001 --run-id run-001 --spec specs/plaques-exp-001_centre-area-unet.toml)
@@ -27,6 +30,7 @@ import callbacks
 import evaluation
 import models
 import paths
+import rungate
 import runlib
 import trainer
 from plaques import evaluate, export, metrics, patches, splits, vacv
@@ -34,6 +38,8 @@ from plaques import evaluate, export, metrics, patches, splits, vacv
 TASK_PREFIX = "plaques/"
 # The detection task this entry point trains; it is the folder level inside experiments/, exports/ and scratch/.
 TARGET = "plaques"
+# The name of this task in measures.toml and on an experiment's card.
+TASK = "viral-plaque counting"
 DEFAULTS = dict(model="unet_resnet34", epochs=60, batch_size=8, lr=1e-3, weight_decay=1e-4, seed=0,
                 checkpoint_every=1000, heartbeat_every_s=5.0, score_every=10, num_workers=2, amp=True, pretrained=True,
                 augment=True, crops_per_photo=patches.CROPS_PER_PHOTO, crop=patches.CROP, scale=0.5, tune=True,
@@ -223,6 +229,8 @@ def main(argv=None):
     """Command line entry point: loads the photos, then calls run()."""
     args = parse_args(argv)
     run_dir = run_folder(args)
+    # The experiment's card must allow the run, before its folder exists; a smoke run in scratch/ needs no card
+    notes = rungate.check(run_dir, task=TASK, kind="training")
     run_dir.mkdir(parents=True, exist_ok=True)
     log = open(run_dir / "train.log", "a", buffering=1)  # line-buffered, so each line reaches the file at once
 
@@ -232,6 +240,8 @@ def main(argv=None):
         print(line, flush=True)
         log.write(line + "\n")
 
+    for note in notes:
+        say(note)
     run(args, *load_data(args, say), say=say)
     return 0
 

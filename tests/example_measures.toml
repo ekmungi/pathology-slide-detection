@@ -1,0 +1,32 @@
+# Measures used only by tests/test_rungate.py: the example of the project template, a model that reads digits. The
+# measures of this project are in measures.toml at the top of the repository.
+format = 1
+agreed = "2026-12-12"        # the date the decision record was agreed or last changed, in quotes
+
+[[task]]
+name = "digit recognition"   # equals [experiment] task in the settings files
+target = ""                  # the target folder of the artifacts folder; "" when the project has none
+kind = "classification"      # classification, detection, segmentation, regression or other
+gate = { measure = "accuracy", group = "all" }   # the one measure that decides the single test reading
+link = "A digit that is read wrongly puts a wrong number on the form, so the use measure follows from how often each digit is read correctly."
+
+[[task.measure]]
+name = "accuracy"            # a score name that the project's scoring code produces
+group = "all"
+layer = "technology"         # a standard measure of the task, compared with published work
+better = "higher"
+target = 0.98                # only a measure that is gated has a target
+compared_with = "State the best published accuracy on the MNIST test images, and its source."
+meaning = "The share of digits that the model reads correctly."
+
+[[task.measure]]
+name = "recall"
+group = "1"                  # the digit 1, the class that matters most to the people who use the output
+layer = "use"                # what the people who use the output need
+better = "higher"
+meaning = "The share of the digit 1 that the model reads as a 1; a missed 1 at the start of a number changes the amount."
+
+# An optional grouping of classes that matters to the people who use the output:
+# [[task.class_group]]
+# name = "the digit 1 against the rest"
+# classes = ["1"]

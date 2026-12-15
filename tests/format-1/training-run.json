@@ -1,0 +1,79 @@
+{
+  "format": 1,
+  "project": "example-project",
+  "task": "digit recognition",
+  "experiment": "exp-001",
+  "run": "run-001",
+  "kind": "training",
+  "started": "2026-01-01T10:00:00+00:00",
+  "uncommitted_changes": null,
+  "models": [
+    {
+      "name": "model",
+      "architecture": "mlp",
+      "run": null,
+      "source": null,
+      "file": null,
+      "sha256": null
+    }
+  ],
+  "data": {
+    "training": [
+      {
+        "dataset": "MNIST",
+        "part": "train",
+        "version": "5a7286e245b36007dba6c436c5b942175e0f9c2aceb1126f2d7889ce37b118f7",
+        "fingerprint": "a798e5ea647581235a4f2c98ebf4f843ea1aaacbba9cbf93e36c184fae8ac7e4",
+        "items": 4,
+        "unit_kind": "cannot be identified",
+        "units": null
+      }
+    ],
+    "validation": [
+      {
+        "dataset": "MNIST",
+        "part": "validation",
+        "version": "5a7286e245b36007dba6c436c5b942175e0f9c2aceb1126f2d7889ce37b118f7",
+        "fingerprint": "003133ed0fd61c5d96172338d25d1ec60818ccfa176f320ce4c1662680cbb75d",
+        "items": 2,
+        "unit_kind": "cannot be identified",
+        "units": null
+      }
+    ],
+    "test": []
+  },
+  "overlap": [
+    {
+      "model": "model",
+      "role": "training and validation",
+      "items": 0,
+      "units": null
+    }
+  ],
+  "headline": {
+    "name": "accuracy",
+    "role": "validation",
+    "group": "all"
+  },
+  "confidence_limit": 0.01,
+  "groups": [],
+  "targets": [],
+  "cutoffs": [],
+  "epoch_measures": [
+    {
+      "name": "train_loss",
+      "role": "training",
+      "better": "lower"
+    },
+    {
+      "name": "val_loss",
+      "role": "validation",
+      "better": "lower"
+    },
+    {
+      "name": "val_acc",
+      "role": "validation",
+      "better": "higher"
+    }
+  ]
+}

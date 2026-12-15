@@ -40,6 +40,8 @@ TARGETS = ("cells", "plaques", "colonies", "viruses")
 # The four folders directly below the artifacts root, plus the generated map; `colabtool lint` reports anything else.
 DATA, EXPERIMENTS, EXPORTS, SCRATCH = "data", "experiments", "exports", "scratch"
 PROJECT_MAP = "project.md"
+# The folder of a dataset that holds its splits, one folder per split; a split folder is written once and never changed.
+SPLITS = "splits"
 TOP_LEVEL = (PROJECT_MAP, DATA, EXPERIMENTS, EXPORTS, SCRATCH)
 
 # Experiment folders are exp-NNN or the throwaway "scratch"; run folders are run-NNN or smoke-NNN.
@@ -103,6 +105,19 @@ def artifact_root(environ=None, on_colab=None, mount=DRIVE_MOUNT, home=None):
     # 3. On this computer: the shared folder that Drive syncs, or a git-ignored folder inside the code folder
     shared = Path(home or Path.home()) / ARTIFACTS_PARENT / PROJECT
     return shared if shared.is_dir() else project_root() / "artifacts"
+
+
+def is_synced(root):
+    """Tells whether an artifacts folder is one that Google Drive keeps: false for the two places artifact_root falls
+    back to, /content/artifacts (a Colab machine's own disk, lost when it ends) and <code folder>/artifacts (the
+    git-ignored folder on this computer), and true for every other folder.
+
+    A test run refuses an unsynced folder unless it was named on purpose, because a reading saved where no other
+    computer sees it could not be counted by the next test run.
+    """
+    if Path(root).as_posix().rstrip("/") == "/content/artifacts":
+        return False
+    return Path(root).resolve() != (project_root() / "artifacts").resolve()
 
 
 def work_data_dir(environ=None, on_colab=None, mount=DRIVE_MOUNT, home=None):
@@ -240,3 +255,12 @@ def raw_dir(name, root=None):
 def prepared_dir(name, root=None):
     """Returns <root>/data/<name>/prepared: the unpacked or converted copy, rebuilt from raw/ and never recorded."""
     return dataset_dir(name, root) / "prepared"
+
+
+def split_dir(root, dataset, name):
+    """Returns <root>/data/<dataset>/splits/<name>: the folder of one split, which splitfolder.py writes and reads.
+
+    A `root` of None means this machine's artifacts folder. The dataset name and the split name must each be one
+    plain folder name, so a name such as ".." cannot build a path outside the dataset's folder.
+    """
+    return dataset_dir(dataset, root) / SPLITS / check_plain_name(name, "split name")
